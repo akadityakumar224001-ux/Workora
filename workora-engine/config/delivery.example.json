@@ -1,0 +1,33 @@
+{
+  "config_version": "1.0.0",
+  "package_root_name": "WORKORA_DELIVERY",
+  "format": "BOTH",
+  "include_audit_info": true,
+  "include_intermediates": false,
+  "allow_empty_files": false,
+  "max_single_file_bytes": 209715200,
+  "max_package_bytes": 1073741824,
+  "max_artifacts": 500,
+  "zip_compression": "DEFLATED",
+  "zip_compresslevel": 6,
+  "required_artifact_types": [
+    "CONSOLIDATED_DATA",
+    "QUALITY_REPORT"
+  ],
+  "allowed_extensions": [
+    ".csv",
+    ".xlsx",
+    ".json",
+    ".txt",
+    ".parquet"
+  ],
+  "retention": {
+    "artifact_retention_days": 90,
+    "package_retention_days": 90,
+    "temp_retention_hours": 24,
+    "failed_package_retention_days": 14,
+    "intermediate_retention_days": 30,
+    "audit_retention_days": 365,
+    "protect_published_immutable": true
+  }
+}

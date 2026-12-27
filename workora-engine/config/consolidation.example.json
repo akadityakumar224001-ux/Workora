@@ -1,0 +1,66 @@
+{
+  "config_version": "1.0.0",
+  "pipeline_version": "0.5.0",
+  "mode": "PERMISSIVE",
+  "canonical_column_order": [
+    "customer_id",
+    "customer_name",
+    "invoice_date",
+    "net_amount"
+  ],
+  "field_configs": {
+    "customer_id": {
+      "target_type": "IDENTIFIER",
+      "required": true,
+      "allow_null": false,
+      "preserve_leading_zeros": true
+    },
+    "customer_name": {
+      "target_type": "TEXT",
+      "required": true,
+      "allow_null": false,
+      "trim_text": true,
+      "normalise_whitespace": true,
+      "case_mode": "NONE"
+    },
+    "invoice_date": {
+      "target_type": "DATE",
+      "required": true,
+      "allow_null": false,
+      "input_date_formats": ["%Y-%m-%d"],
+      "output_date_format": "%Y-%m-%d"
+    },
+    "net_amount": {
+      "target_type": "DECIMAL",
+      "required": true,
+      "allow_null": false,
+      "decimal_separator": ".",
+      "thousands_separator": ",",
+      "rounding_mode": "NONE",
+      "decimal_places": 2
+    }
+  },
+  "transformation_rules": [
+    {
+      "rule_id": "derive_tax_10pct",
+      "input_field": "net_amount",
+      "output_field": "estimated_tax",
+      "operation": "DERIVE_DECIMAL_EXPR",
+      "params": {
+        "op": "mul",
+        "constant": "0.10"
+      },
+      "error_mode": "REJECT_RECORD"
+    }
+  ],
+  "unmapped_policy": "RETAIN_SEPARATE",
+  "include_lineage_columns": true,
+  "include_source_filename_in_output": false,
+  "max_rejection_rate_percent": 10.0,
+  "halt_on_rejection_threshold": true,
+  "output_formats": ["CSV"],
+  "sanitize_formula_injection": true,
+  "expose_original_values_in_reports": false,
+  "enforce_idempotency": true,
+  "verify_source_hashes": true
+}

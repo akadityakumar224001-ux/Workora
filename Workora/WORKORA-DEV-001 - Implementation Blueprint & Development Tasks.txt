@@ -1,0 +1,1809 @@
+
+
+# WORKORA-DEV-001
+## Implementation Blueprint & Development Tasks
+
+**Product:** Workora  
+**Tagline:** We handle the work behind your business.  
+**Document type:** Engineering Implementation Blueprint  
+**Version:** 1.0  
+**Status:** Proposed V1 development baseline  
+**Scope:** Initial launch — three core services  
+**Target development approach:** Incremental, test-driven, AI-assisted implementation
+
+---
+
+# 1. Document Purpose
+
+This document converts the approved Workora product requirements, technical architecture and operating model into an executable engineering plan.
+
+It defines:
+
+- Development sequence.
+- Repository organisation.
+- Application modules.
+- Database implementation.
+- API implementation.
+- Frontend screens.
+- Backend services.
+- Processing engines.
+- Security requirements.
+- Testing requirements.
+- Milestones.
+- Acceptance criteria.
+- AI coding assistant instructions.
+
+The purpose is to prevent inconsistent implementation, uncontrolled scope expansion and repeated architectural redesign.
+
+## 1.1 Reference documents
+
+The implementation must follow:
+
+| Document | Responsibility |
+|---|---|
+| WORKORA-PRD-001 | Product requirements and customer journey |
+| WORKORA-TECH-001 | Technical architecture |
+| WORKORA-OPS-001 | Operating model and service delivery |
+| WORKORA-DEV-001 | Implementation tasks and sequencing |
+
+Where a conflict exists, stop implementation and identify the conflicting requirements rather than silently choosing one.
+
+## 1.2 Initial services
+
+Only these three services are included:
+
+1. Data Processing & Consolidation.
+2. PDF & Invoice Extraction.
+3. Reports & Business Intelligence.
+
+Business Workflow Automation is deferred.
+
+---
+
+# 2. Development Strategy
+
+## 2.1 Build in vertical slices
+
+Workora must be developed in small, functional increments.
+
+A vertical slice means a feature is implemented across the necessary layers:
+
+- Frontend.
+- Backend.
+- Database.
+- Permissions.
+- Validation.
+- Error handling.
+- Testing.
+
+For example, request submission is not complete merely because the form looks correct. It must save a valid request, enforce ownership, handle duplicate submissions, record its history and pass automated tests.
+
+## 2.2 Development sequence
+
+```text
+REPOSITORY ASSESSMENT
+        |
+        v
+PROJECT FOUNDATION
+        |
+        v
+AUTHENTICATION & DATABASE
+        |
+        v
+CUSTOMER ORGANISATIONS
+        |
+        v
+PUBLIC WEBSITE & SERVICES
+        |
+        v
+REQUEST SUBMISSION
+        |
+        v
+SECURE FILE UPLOAD
+        |
+        v
+OPERATIONS WORKSPACE
+        |
+        v
+QUOTATIONS & APPROVAL
+        |
+        v
+JOB MANAGEMENT
+        |
+        v
+DELIVERY & REVISIONS
+        |
+        v
+DATA PROCESSING ENGINE
+        |
+        v
+DOCUMENT EXTRACTION ENGINE
+        |
+        v
+REPORTING & BI ENGINE
+        |
+        v
+END-TO-END TESTING
+        |
+        v
+CUSTOMER PILOT
+```
+
+The order is deliberate.
+
+We first establish a functioning platform and one complete service-delivery journey. Then we add the processing engines.
+
+---
+
+# 3. Existing Repository Baseline
+
+The currently known repository context:
+
+| Component | Existing technology |
+|---|---|
+| Framework | Next.js 16.4.6 |
+| UI | React 19.2.4 |
+| Language | TypeScript 5.8.2 |
+| Type checking | Strict TypeScript |
+| Routing | App Router |
+| Styling | Global CSS and design tokens |
+| Browser tests | Playwright 1.65.1 |
+| Package manager | npm |
+| Lockfile | package-lock.json |
+
+The repository has not yet been inspected directly as part of this implementation document.
+
+Therefore:
+
+**Do not replace, recreate or restructure the existing application until its actual contents have been inspected.**
+
+The following tasks begin with repository assessment.
+
+---
+
+# 4. Repository Assessment
+
+**Milestone:** DEV-001-A  
+**Priority:** Critical
+
+## Task A1 — Inspect repository
+
+Inspect:
+
+- Root directory.
+- `package.json`.
+- `package-lock.json`.
+- Next.js configuration.
+- TypeScript configuration.
+- App Router structure.
+- Global CSS.
+- Existing components.
+- Existing assets.
+- Existing pages.
+- Existing API routes.
+- Existing tests.
+- Existing environment configuration.
+- Git status and existing uncommitted changes.
+
+## Task A2 — Validate current application
+
+Run:
+
+- Dependency installation.
+- Development server.
+- Production build.
+- Type checking.
+- Linting where configured.
+- Existing Playwright tests.
+
+Record existing errors before making changes.
+
+## Task A3 — Repository assessment report
+
+Produce:
+
+1. Existing folder structure.
+2. Current dependencies.
+3. Existing working features.
+4. Existing incomplete features.
+5. Existing technical issues.
+6. Missing capabilities.
+7. Recommended changes.
+8. Files that must be preserved.
+
+## Acceptance criteria
+
+- Existing project builds or known baseline errors are documented.
+- Existing design and routes are understood.
+- No unnecessary files have been deleted.
+- No existing functionality has been replaced without approval.
+- A development plan is aligned with the actual repository.
+
+---
+
+# 5. Target Repository Organisation
+
+After assessment, gradually align the repository with the following logical structure.
+
+```text
+workora/
+│
+├── public/
+│   ├── images/
+│   ├── icons/
+│   └── brand/
+│
+├── src/
+│   ├── app/
+│   │   ├── (public)/
+│   │   │   ├── page.tsx
+│   │   │   ├── services/
+│   │   │   ├── how-it-works/
+│   │   │   └── about/
+│   │   │
+│   │   ├── (auth)/
+│   │   │   ├── login/
+│   │   │   ├── register/
+│   │   │   └── reset-password/
+│   │   │
+│   │   ├── (customer)/
+│   │   │   ├── dashboard/
+│   │   │   ├── requests/
+│   │   │   ├── quotations/
+│   │   │   └── deliveries/
+│   │   │
+│   │   ├── (operations)/
+│   │   │   ├── workspace/
+│   │   │   ├── requests/
+│   │   │   ├── quotations/
+│   │   │   ├── jobs/
+│   │   │   └── deliveries/
+│   │   │
+│   │   └── api/
+│   │       └── v1/
+│   │
+│   ├── components/
+│   │   ├── ui/
+│   │   ├── navigation/
+│   │   ├── forms/
+│   │   ├── feedback/
+│   │   └── layout/
+│   │
+│   ├── modules/
+│   │   ├── auth/
+│   │   ├── customers/
+│   │   ├── services/
+│   │   ├── requests/
+│   │   ├── quotations/
+│   │   ├── files/
+│   │   ├── execution/
+│   │   ├── delivery/
+│   │   ├── notifications/
+│   │   ├── audit/
+│   │   └── templates/
+│   │
+│   ├── lib/
+│   │   ├── database/
+│   │   ├── security/
+│   │   ├── storage/
+│   │   ├── validation/
+│   │   ├── logging/
+│   │   └── configuration/
+│   │
+│   ├── types/
+│   └── tests/
+│
+├── processing/
+│   ├── common/
+│   ├── engines/
+│   │   ├── data_processing/
+│   │   ├── document_extraction/
+│   │   └── reporting_bi/
+│   ├── worker/
+│   └── tests/
+│
+├── docs/
+│   ├── product/
+│   ├── architecture/
+│   ├── operations/
+│   └── development/
+│
+├── scripts/
+│
+├── .env.example
+├── package.json
+├── package-lock.json
+└── README.md
+```
+
+This is a target logical structure, not an instruction to create every directory immediately.
+
+Create directories when their implementation milestone begins.
+
+---
+
+# 6. Development Standards
+
+## 6.1 TypeScript
+
+- Strict mode remains enabled.
+- Avoid `any`.
+- Use explicit types for business entities.
+- Validate external data at runtime.
+- Do not treat TypeScript types as server-side input validation.
+- Keep API response types consistent.
+- Avoid unnecessary type duplication.
+
+## 6.2 React and Next.js
+
+- Use Server Components by default.
+- Use Client Components only where interaction requires them.
+- Keep business logic out of presentation components.
+- Avoid direct database access from browser components.
+- Use server-side authorisation for every protected operation.
+- Follow the existing App Router structure.
+- Do not introduce unnecessary state-management libraries.
+
+## 6.3 Python
+
+- Use supported Python versions compatible with the selected libraries and hosting environment.
+- Use type hints.
+- Use structured logging.
+- Separate business rules from file readers.
+- Write deterministic transformations wherever possible.
+- Use explicit exceptions.
+- Keep dependencies pinned.
+- Write unit tests for processing rules.
+- Never execute customer-uploaded scripts or macros.
+
+## 6.4 Code quality
+
+Every feature must have:
+
+- Clear module ownership.
+- Input validation.
+- Error handling.
+- Permission checks.
+- Appropriate tests.
+- Useful documentation.
+- No hardcoded secrets.
+- No unnecessary duplication.
+
+## 6.5 Dependency management
+
+Before installing a new package:
+
+1. Check whether the capability already exists.
+2. Check compatibility.
+3. Assess security and maintenance.
+4. Explain why it is needed.
+5. Avoid installing multiple libraries for the same function.
+
+Do not introduce a large UI component library simply to build a few basic forms.
+
+---
+
+# 7. Milestone B — Project Foundation
+
+**Priority:** Critical
+
+## Task B1 — Environment setup
+
+Create:
+
+- `.env.example`.
+- Environment validation.
+- Development configuration.
+- Staging configuration approach.
+- Production configuration approach.
+
+Requirements:
+
+- No committed secrets.
+- Clear startup errors for missing mandatory configuration.
+- Server-only secrets.
+- No sensitive values exposed to browser bundles.
+
+## Task B2 — Application foundation
+
+Implement:
+
+- Shared application layout.
+- Error boundaries.
+- Not-found page.
+- Loading states.
+- Reusable notification feedback.
+- Common form validation patterns.
+- Standard API response handling.
+- Structured logging.
+
+## Task B3 — Design foundation
+
+Use the approved Workora visual direction:
+
+| Design element | Direction |
+|---|---|
+| Primary navy | `#102A56` |
+| Enterprise blue | `#2563EB` |
+| Indigo | `#4F46E5` |
+| Cyan accent | `#00A6C7` |
+| Background | `#F4F7FB` |
+| Surface | `#FFFFFF` |
+| Main text | `#0F172A` |
+
+The design should remain professional, calm and enterprise-grade.
+
+Implement:
+
+- Typography scale.
+- Spacing scale.
+- Colour tokens.
+- Buttons.
+- Inputs.
+- Selects.
+- Form labels.
+- Cards.
+- Tables.
+- Badges.
+- Alerts.
+- Modals.
+- Empty states.
+- Loading states.
+
+Components must support accessibility, responsive layouts and consistent interaction.
+
+## Task B4 — Testing foundation
+
+Configure:
+
+- Unit testing.
+- Component testing where appropriate.
+- Playwright E2E tests.
+- Test environment configuration.
+- Test data management.
+
+## Acceptance criteria
+
+- Project builds.
+- Type checking passes.
+- Design tokens are reusable.
+- Existing functionality remains intact.
+- Basic error and loading states work.
+- Tests run consistently.
+
+---
+
+# 8. Milestone C — Database & Authentication
+
+**Priority:** Critical
+
+## Task C1 — PostgreSQL connection
+
+Implement:
+
+- Database client.
+- Connection management.
+- Migration tooling.
+- Environment validation.
+- Development database setup.
+- Transaction handling.
+
+Select the ORM or query layer after repository assessment. Avoid introducing an abstraction that duplicates existing functionality.
+
+## Task C2 — Initial schema
+
+Create migrations for:
+
+1. users.
+2. organisations.
+3. organisation_members.
+4. customer_profiles.
+5. service_catalogue.
+6. requests.
+7. request_details.
+8. request_events.
+9. request_clarifications.
+10. file_objects.
+11. quotations.
+12. quotation_items.
+13. quotation_events.
+14. work_assignments.
+15. processing_jobs.
+16. processing_attempts.
+17. processing_artifacts.
+18. validation_results.
+19. exceptions.
+20. deliveries.
+21. revision_requests.
+22. notifications.
+23. audit_logs.
+24. service_templates.
+25. template_versions.
+
+Additional tables should only be introduced where required by actual implementation.
+
+## Task C3 — Authentication
+
+Implement:
+
+- Registration.
+- Email verification.
+- Login.
+- Logout.
+- Password reset.
+- Secure session management.
+- Session expiration.
+- Account status.
+- Login throttling.
+
+Use a maintained authentication solution compatible with Next.js.
+
+Do not implement custom cryptography or session security.
+
+## Task C4 — Organisation management
+
+Implement:
+
+- Organisation creation.
+- Customer membership.
+- Organisation ownership.
+- Membership status.
+- Role assignment.
+- Permission checks.
+
+## Task C5 — Authorisation middleware and service layer
+
+Every protected operation must verify:
+
+- Authenticated identity.
+- Organisation membership.
+- Role permission.
+- Resource ownership.
+- Current resource state.
+
+Do not rely on URL obscurity or frontend visibility.
+
+## Acceptance criteria
+
+- Customer can register and authenticate.
+- Organisation ownership works.
+- Cross-organisation access is denied.
+- Protected APIs reject unauthorised requests.
+- Security tests pass.
+
+---
+
+# 9. Milestone D — Public Website
+
+**Priority:** High
+
+## Task D1 — Homepage
+
+Implement the approved homepage structure:
+
+1. Compact header.
+2. Balanced hero section.
+3. Professional visual.
+4. Clear primary CTA.
+5. Three initial service cards.
+6. Three-step How it works.
+7. Trust and privacy section.
+8. Closing CTA.
+9. Minimal footer.
+
+The headline and copy should reflect the approved positioning.
+
+## Task D2 — Service catalogue
+
+Display exactly three launch services.
+
+Each service card should include:
+
+- Service name.
+- Concise business outcome.
+- Relevant visual.
+- Short description.
+- Learn more link.
+
+## Task D3 — Data Processing service page
+
+Include:
+
+- Multi-file consolidation.
+- Data standardisation.
+- Transformation.
+- Validation.
+- Reconciliation.
+- Exception reporting.
+- Example deliverables.
+- Request CTA.
+
+## Task D4 — Document Extraction service page
+
+Include:
+
+- PDF and image support.
+- Bulk document processing.
+- Invoice field extraction.
+- Validation.
+- Exception handling.
+- Optional reconciliation add-on.
+- Example deliverables.
+- Request CTA.
+
+## Task D5 — Reports & BI service page
+
+Include:
+
+- Template catalogue.
+- Custom reporting.
+- KPI development.
+- Complex data preparation.
+- Validation.
+- Dashboard/report deliverables.
+- Request CTA.
+
+## Task D6 — BI template catalogue
+
+Create a catalogue of:
+
+1. Executive & Management.
+2. Sales & Revenue.
+3. Finance & Profitability.
+4. HR & Workforce.
+5. Customer & CRM.
+6. Inventory & Supply Chain.
+7. Operations & Productivity.
+8. Data Quality & Reconciliation.
+
+Templates should have a clear selection flow.
+
+Do not display a template as an available production service until its implementation and support capability have been verified.
+
+## Acceptance criteria
+
+- Three services are discoverable.
+- Every service page has a clear customer journey.
+- Templates can be explored.
+- Responsive layouts work.
+- No unsupported customer logos, reviews or performance claims.
+- All main CTAs navigate correctly.
+
+---
+
+# 10. Milestone E — Customer Request Engine
+
+**Priority:** Critical
+
+## Task E1 — Request wizard foundation
+
+Create a multi-step request wizard.
+
+Shared steps:
+
+1. Select service.
+2. Describe the requirement.
+3. Provide service-specific details.
+4. Upload authorised files where appropriate.
+5. Review request.
+6. Submit.
+
+Requirements:
+
+- Clear progress indication.
+- Back and forward navigation.
+- Form validation.
+- Draft handling.
+- Recovery from accidental navigation where feasible.
+- Responsive design.
+- Accessible controls.
+
+## Task E2 — Data Processing request form
+
+Capture:
+
+- Source file formats.
+- Approximate file count.
+- Approximate record count.
+- Number of sources.
+- Number of worksheets where relevant.
+- Desired transformations.
+- Standardisation requirements.
+- Duplicate handling.
+- Reconciliation needs.
+- Expected output format.
+- One-time or recurring requirement.
+- Additional instructions.
+
+Do not force customers to know technical terms. Offer simple descriptions and examples.
+
+## Task E3 — Document Extraction request form
+
+Capture:
+
+- Document formats.
+- Estimated document count.
+- Approximate page count.
+- Languages.
+- Required extraction fields.
+- Scan quality.
+- Frequency.
+- Desired output format.
+- Optional reconciliation requirement.
+- Available matching records.
+- Additional instructions.
+
+Reconciliation selection must clearly identify it as a separate add-on.
+
+## Task E4 — Reports & BI request form
+
+Capture:
+
+- Template or custom report selection.
+- Reporting objective.
+- Source file formats.
+- Approximate data volume.
+- Required KPIs.
+- Reporting period.
+- Refresh frequency.
+- Intended users.
+- Required output type.
+- Customisation requirements.
+
+## Task E5 — Submission
+
+Implement:
+
+- Server-side validation.
+- Customer ownership.
+- Request reference generation.
+- Duplicate submission protection.
+- Database transaction.
+- Audit event.
+- Confirmation notification.
+
+The request must not be marked submitted if the transaction fails.
+
+## Acceptance criteria
+
+- Each service has the correct form fields.
+- Draft requests can be managed.
+- Submitted requests are persisted.
+- Duplicate submission is prevented.
+- Customer can view their own request.
+- Other organisations cannot access it.
+
+---
+
+# 11. Milestone F — Secure File Management
+
+**Priority:** Critical
+
+## Task F1 — Storage integration
+
+Select and configure private object storage.
+
+Implement:
+
+- Storage client.
+- Private bucket.
+- Upload authorisation.
+- Download authorisation.
+- Object metadata.
+- Deletion mechanism.
+
+## Task F2 — Upload handling
+
+Implement:
+
+- Allowed format checks.
+- Size limits.
+- File signature checks.
+- Filename sanitisation.
+- Upload completion verification.
+- Partial upload handling.
+- Failed upload recovery.
+- Upload status.
+
+## Task F3 — Security scanning
+
+Implement quarantine and malware scanning before files become available to processing workers.
+
+Reject or quarantine files that fail validation.
+
+## Task F4 — File permissions
+
+Enforce:
+
+- Organisation ownership.
+- Request ownership.
+- Internal role access.
+- Worker-specific access.
+- Signed URL expiry.
+
+## Task F5 — Retention and deletion
+
+Implement configurable policies for:
+
+- Original uploads.
+- Temporary files.
+- Processing artifacts.
+- Customer deliverables.
+- Audit records.
+
+Deletion must be auditable and must not accidentally remove records required for legal or operational purposes.
+
+## Acceptance criteria
+
+- Files are stored privately.
+- Customers cannot access another customer's files.
+- Unsupported files are rejected.
+- Failed uploads can be recovered safely.
+- Malware scanning blocks unsafe files.
+- Temporary files are cleaned up.
+
+---
+
+# 12. Milestone G — Internal Operations Workspace
+
+**Priority:** Critical
+
+## Task G1 — Operations dashboard
+
+Build a simple actionable workspace.
+
+Main sections:
+
+- Incoming requests.
+- Awaiting clarification.
+- Feasibility review.
+- Quotes awaiting approval.
+- Active work.
+- Jobs awaiting QA.
+- Deliveries awaiting approval.
+- Open exceptions.
+
+## Task G2 — Request review
+
+Operator can:
+
+- View request details.
+- View authorised file metadata.
+- Access authorised files.
+- Review service-specific information.
+- Add internal notes.
+- Assign an owner.
+- Update permitted states.
+
+## Task G3 — Clarification management
+
+Implement:
+
+- Create clarification.
+- Send customer notification.
+- Record response.
+- Mark resolved.
+- Maintain history.
+
+## Task G4 — Feasibility assessment
+
+Implement:
+
+- Feasibility status.
+- Complexity level.
+- Dependencies.
+- Scope assumptions.
+- Risks.
+- Sample assessment notes.
+- Approval or decline rationale.
+
+## Task G5 — Operations audit
+
+Every material action must create an audit event.
+
+## Acceptance criteria
+
+- Operators can manage incoming work.
+- Customers cannot access internal-only notes.
+- State transitions are validated.
+- Important actions are audited.
+- Internal workspace is inaccessible to customer roles.
+
+---
+
+# 13. Milestone H — Quotation Engine
+
+**Priority:** Critical
+
+## Task H1 — Quotation creation
+
+Implement:
+
+- Quote creation.
+- Scope description.
+- Deliverables.
+- Assumptions.
+- Exclusions.
+- Pricing components.
+- Optional add-ons.
+- Taxes.
+- Delivery estimate.
+- Validity date.
+
+## Task H2 — Quote versioning
+
+Every revised quotation must create a new version.
+
+Preserve:
+
+- Previous price.
+- Previous scope.
+- Previous terms.
+- Approval history.
+- Expiry.
+- Superseded status.
+
+## Task H3 — Internal approval
+
+Implement explicit approval before a quote can be sent.
+
+The approval process should support a founder acting as both preparer and approver during the pilot.
+
+## Task H4 — Customer approval
+
+Implement:
+
+- Quote view.
+- Quote acceptance.
+- Quote decline.
+- Request revision.
+- Expired quote handling.
+- Superseded quote rejection.
+
+## Task H5 — Commercial calculations
+
+Use decimal-safe arithmetic.
+
+Implement:
+
+- Currency.
+- Subtotal.
+- Discounts, if permitted.
+- Tax.
+- Final total.
+- Rounding policy.
+
+Do not use JavaScript floating-point calculations for authoritative monetary totals.
+
+## Acceptance criteria
+
+- Quote versions are preserved.
+- Customer cannot accept an expired quote.
+- Customer cannot accept a superseded quote.
+- Internal approval is enforced.
+- Monetary calculations are tested.
+- Quote acceptance is auditable.
+
+---
+
+# 14. Milestone I — Execution & Job Management
+
+**Priority:** Critical
+
+## Task I1 — Work assignment
+
+Implement:
+
+- Job creation.
+- Assignment.
+- Execution scope.
+- Input references.
+- Processing configuration.
+- Expected outputs.
+
+## Task I2 — Job queue
+
+Implement database-backed job management.
+
+Required capabilities:
+
+- Queued jobs.
+- Atomic claiming.
+- Worker ownership.
+- Heartbeats.
+- Execution timeout.
+- Retry scheduling.
+- Cancellation.
+- Status updates.
+
+Use database transactions or another proven concurrency-safe claiming mechanism to prevent two workers from claiming the same job.
+
+## Task I3 — Python worker
+
+Implement:
+
+- Worker authentication.
+- Job retrieval.
+- Authorised input access.
+- Execution.
+- Progress updates.
+- Artifact upload.
+- Validation reporting.
+- Completion/failure reporting.
+
+## Task I4 — Processing attempts
+
+Every attempt must record:
+
+- Attempt number.
+- Start and end.
+- Worker identifier.
+- Outcome.
+- Error category.
+- Output references.
+
+## Task I5 — Failure recovery
+
+Implement:
+
+- Retryable error categories.
+- Bounded retries.
+- Backoff.
+- Job cancellation.
+- Stale worker detection.
+- Partial output cleanup.
+- Safe reprocessing.
+
+## Acceptance criteria
+
+- Jobs execute asynchronously.
+- Duplicate execution is controlled.
+- Worker failures are recoverable.
+- Job history is retained.
+- Customer-facing status is accurate.
+
+---
+
+# 15. Milestone J — Delivery & Revision Management
+
+**Priority:** Critical
+
+## Task J1 — QA workspace
+
+Display:
+
+- Job results.
+- Validation outcomes.
+- Exceptions.
+- Generated artifacts.
+- Execution information.
+- Open issues.
+
+## Task J2 — Delivery approval
+
+Require explicit approval before publishing deliverables.
+
+## Task J3 — Customer delivery
+
+Implement:
+
+- Delivery record.
+- Versioned outputs.
+- Private download access.
+- Download expiry.
+- Delivery notification.
+- Delivery history.
+
+## Task J4 — Revision handling
+
+Support:
+
+- Customer correction request.
+- Workora processing correction.
+- Scope-change assessment.
+- New quotation where required.
+- Re-execution.
+- New output version.
+- QA and re-delivery.
+
+## Acceptance criteria
+
+- No unapproved output is published.
+- Previous delivery versions remain traceable.
+- Customers can securely download their files.
+- Revisions are linked to the original request.
+- Scope changes cannot bypass quotation approval.
+
+---
+
+# 16. Milestone K — Data Processing & Consolidation Engine
+
+**Priority:** High
+
+This is the first production processing engine to build.
+
+## Task K1 — File ingestion
+
+Support initial formats:
+
+- XLSX.
+- XLS where compatible.
+- CSV.
+- TSV.
+- JSON.
+
+Implement:
+
+- File identification.
+- Format validation.
+- Reader selection.
+- Multiple worksheet discovery.
+- Encoding detection.
+- Error reporting.
+
+## Task K2 — Profiling
+
+Produce:
+
+- Record counts.
+- Column names.
+- Data types.
+- Missing-value counts.
+- Unique-value counts where appropriate.
+- Sample values.
+- Schema differences.
+
+## Task K3 — Schema mapping
+
+Support:
+
+- Explicit field mappings.
+- Column aliases.
+- Missing field detection.
+- Unexpected field detection.
+- Type conversion rules.
+
+Do not automatically map ambiguous fields without review.
+
+## Task K4 — Standardisation
+
+Implement configurable:
+
+- Date normalisation.
+- Numeric normalisation.
+- Text trimming.
+- Case standardisation.
+- Identifier handling.
+- Null handling.
+- Currency and number-format handling.
+
+## Task K5 — Consolidation
+
+Implement:
+
+- Multi-file consolidation.
+- Multi-sheet consolidation.
+- Column alignment.
+- Source traceability.
+- Batch processing.
+- Large dataset support.
+
+## Task K6 — Transformation
+
+Support configurable:
+
+- Filtering.
+- Derived columns.
+- Mapping.
+- Grouping.
+- Aggregation.
+- Joins where appropriate.
+- Business rules.
+
+## Task K7 — Validation
+
+Implement:
+
+- Missing values.
+- Invalid types.
+- Duplicate records.
+- Conflicting records.
+- Reconciliation checks.
+- Record-count checks.
+- Business-rule checks.
+
+## Task K8 — Output generation
+
+Generate:
+
+- XLSX.
+- CSV.
+- Quality report.
+- Exception report.
+- Processing summary.
+
+## Acceptance criteria
+
+The engine must successfully process a representative test suite containing:
+
+- Multiple files.
+- Different schemas.
+- Missing columns.
+- Duplicate records.
+- Conflicting records.
+- Mixed data types.
+- Invalid dates.
+- Large CSV files.
+- Multiple worksheets.
+- Encoding problems.
+- Reconciliation mismatches.
+
+Every output must have a traceable relationship to its input and configuration.
+
+---
+
+# 17. Milestone L — PDF & Invoice Extraction Engine
+
+**Priority:** High
+
+## Task L1 — Document ingestion
+
+Support:
+
+- PDF.
+- JPG.
+- JPEG.
+- PNG.
+- TIFF.
+
+## Task L2 — Document processing
+
+Implement:
+
+- PDF page inspection.
+- Image normalisation.
+- Rotation detection where supported.
+- OCR integration.
+- Text extraction.
+- Page references.
+
+## Task L3 — Invoice classification
+
+Identify document categories such as:
+
+- Invoice.
+- Credit note.
+- Debit note.
+- Other/unknown.
+
+Uncertain classification must be flagged.
+
+## Task L4 — Field extraction
+
+Extract configured fields:
+
+- Invoice number.
+- Invoice date.
+- Vendor.
+- Customer.
+- Tax identifier.
+- Currency.
+- Subtotal.
+- Tax.
+- Total.
+- Due date.
+- Purchase order reference.
+
+## Task L5 — Line-item extraction
+
+Support:
+
+- Description.
+- Quantity.
+- Unit price.
+- Tax rate.
+- Discount.
+- Line total.
+
+Support for complex layouts must be assessed through representative tests.
+
+## Task L6 — Validation
+
+Implement:
+
+- Required-field checks.
+- Total calculations.
+- Line-item reconciliation.
+- Date validation.
+- Duplicate detection.
+- Currency consistency.
+- Confidence-based exception handling.
+
+## Task L7 — Output
+
+Generate:
+
+- Structured Excel.
+- CSV.
+- Validation report.
+- Exception report.
+- Source-page references.
+
+## Task L8 — Optional reconciliation
+
+Implement only as a separately scoped capability.
+
+Support later:
+
+- Invoice vs PO.
+- Invoice vs Goods Receipt.
+- Invoice vs Payment Records.
+- Vendor Statement Reconciliation.
+
+Do not include this add-on in the base extraction workflow automatically.
+
+## Acceptance criteria
+
+- Multiple invoice layouts are tested.
+- Multi-page invoices are handled.
+- Scanned documents are tested.
+- Uncertain fields are flagged.
+- Source traceability is retained.
+- Failed validation does not silently pass.
+
+---
+
+# 18. Milestone M — Reports & Business Intelligence Engine
+
+**Priority:** High
+
+## Task M1 — Data preparation
+
+Implement:
+
+- File ingestion.
+- Schema mapping.
+- Standardisation.
+- Data validation.
+- Relationships and joins.
+- Historical data handling.
+
+## Task M2 — KPI framework
+
+Support:
+
+- KPI identifier.
+- Description.
+- Calculation definition.
+- Input fields.
+- Aggregation.
+- Filters.
+- Reporting period.
+- Validation rules.
+- Version.
+
+KPI definitions must be explicit and version-controlled.
+
+## Task M3 — Template engine
+
+Create a reusable template structure.
+
+Each template must define:
+
+- Metadata.
+- Input requirements.
+- Field mappings.
+- KPIs.
+- Calculations.
+- Visual configuration.
+- Output format.
+- Validation rules.
+
+## Task M4 — Initial templates
+
+Implement the catalogue, then select the first templates to operationalise based on customer demand.
+
+Initial catalogue:
+
+1. Executive & Management.
+2. Sales & Revenue.
+3. Finance & Profitability.
+4. HR & Workforce.
+5. Customer & CRM.
+6. Inventory & Supply Chain.
+7. Operations & Productivity.
+8. Data Quality & Reconciliation.
+
+Do not build all eight in full simultaneously.
+
+## Task M5 — Reporting output
+
+Support agreed formats such as:
+
+- Excel.
+- CSV.
+- PDF.
+- Interactive web reports.
+- Power BI/Tableau deliverables where deployment and licensing permit.
+
+## Task M6 — QA
+
+Implement:
+
+- KPI recalculation checks.
+- Source-total comparison.
+- Filter validation.
+- Date-range checks.
+- Currency checks.
+- Missing-period checks.
+- Output inspection.
+
+## Acceptance criteria
+
+- At least the first selected templates can be configured using customer data.
+- KPI definitions are documented.
+- Calculations are testable.
+- Outputs reconcile with the agreed source data.
+- Template versions are preserved.
+
+---
+
+# 19. Milestone N — Notifications & Communication
+
+Implement:
+
+- Email verification.
+- Request submission confirmation.
+- Clarification emails.
+- Quotation notification.
+- Quote acceptance confirmation.
+- Execution updates.
+- Delivery notification.
+- Revision acknowledgement.
+- Closure notification.
+
+Requirements:
+
+- Asynchronous delivery.
+- Retry handling.
+- Duplicate prevention.
+- Delivery status.
+- Template versioning.
+- No sensitive file attachments by default.
+
+A failed email must not reverse a successful business transaction.
+
+---
+
+# 20. Milestone O — Security & Production Hardening
+
+## Task O1 — Access control
+
+Test all roles and resource boundaries.
+
+## Task O2 — Upload security
+
+Test:
+
+- File spoofing.
+- Malformed documents.
+- Oversized files.
+- Malware test files.
+- Partial uploads.
+- Expired authorisations.
+
+## Task O3 — API security
+
+Test:
+
+- Authentication bypass.
+- Cross-organisation access.
+- ID manipulation.
+- Rate limiting.
+- Input injection.
+- XSS.
+- CSRF where applicable.
+- Error disclosure.
+
+## Task O4 — Worker security
+
+Test:
+
+- Unauthorised worker access.
+- Job scope restrictions.
+- Filesystem isolation.
+- Resource limits.
+- Network restrictions.
+- Worker restart.
+- Duplicate job claims.
+
+## Task O5 — Operational recovery
+
+Test:
+
+- Database interruption.
+- Storage interruption.
+- Email provider failure.
+- Worker crash.
+- Partial processing.
+- Retry recovery.
+- Backup restoration.
+
+## Acceptance criteria
+
+All critical security findings must be resolved before customer production data is accepted.
+
+---
+
+# 21. Milestone P — Pilot Launch
+
+## Pilot scope
+
+Start with a controlled group of customers.
+
+Test the three services independently.
+
+Do not open unlimited public submissions before operational capacity is established.
+
+## Pilot checks
+
+- Customer onboarding.
+- Request submission.
+- File handling.
+- Clarification.
+- Quotation.
+- Approval.
+- Processing.
+- QA.
+- Delivery.
+- Revision.
+- Customer feedback.
+
+## Pilot completion requirements
+
+- No unresolved critical security issue.
+- Core journeys work end to end.
+- Customer data isolation is tested.
+- Deliverables pass service-specific QA.
+- Failures are recoverable.
+- Costs and delivery effort are recorded.
+- Customer feedback is collected.
+- Operating procedures are updated.
+
+---
+
+# 22. Global Definition of Done
+
+A task cannot be marked complete merely because code has been generated.
+
+Each feature must satisfy:
+
+### Functional
+
+- Requirement implemented.
+- Expected behaviour verified.
+- Invalid inputs handled.
+- Empty and loading states handled.
+
+### Technical
+
+- Type checks pass.
+- Build succeeds.
+- Relevant tests pass.
+- No unnecessary dependencies.
+- No broken existing functionality.
+
+### Security
+
+- Authentication enforced where required.
+- Authorisation enforced.
+- Customer data isolation maintained.
+- Secrets protected.
+- Sensitive logs avoided.
+
+### Operational
+
+- Errors are observable.
+- Recovery behaviour is understood.
+- Audit events are recorded where required.
+- Documentation is updated.
+
+### UX
+
+- Responsive.
+- Accessible.
+- Clear customer feedback.
+- Consistent Workora design.
+- No misleading controls.
+
+---
+
+# 23. AI Coding Assistant Execution Protocol
+
+This section is mandatory for any AI coding assistant used to implement Workora.
+
+## 23.1 Project context
+
+Before writing code, read:
+
+- WORKORA-PRD-001.
+- WORKORA-TECH-001.
+- WORKORA-OPS-001.
+- WORKORA-DEV-001.
+
+Inspect the existing repository.
+
+Do not assume the architecture exists merely because it is described in these documents.
+
+## 23.2 Task execution rules
+
+For each task:
+
+1. Read the relevant requirements.
+2. Inspect the existing code.
+3. Identify affected files.
+4. Explain the proposed implementation.
+5. Identify dependencies.
+6. Implement only the agreed task.
+7. Run relevant tests.
+8. Run type checks.
+9. Run production build where appropriate.
+10. Review security and edge cases.
+11. Summarise changed files.
+12. Record incomplete work.
+13. Wait for approval before moving to the next major milestone.
+
+## 23.3 Do not
+
+- Rebuild the entire application unnecessarily.
+- Replace the existing design without approval.
+- Change the product scope.
+- Add Business Workflow Automation.
+- Add n8n as a mandatory dependency.
+- Introduce microservices prematurely.
+- Introduce Kubernetes.
+- Create unnecessary infrastructure.
+- Hardcode sample data into production logic.
+- Use fake testimonials or customer logos.
+- Invent successful test results.
+- Ignore failing tests.
+- Hide implementation limitations.
+- Commit secrets.
+- Delete customer data without an approved retention process.
+
+## 23.4 Required completion report
+
+After every implementation task, report:
+
+```text
+TASK ID:
+TASK NAME:
+
+IMPLEMENTATION:
+- What was built
+- How it works
+
+FILES CHANGED:
+- File paths
+
+DATABASE CHANGES:
+- Migrations
+- Schema changes
+
+TESTS:
+- Tests executed
+- Results
+
+SECURITY REVIEW:
+- Permissions
+- Input validation
+- Data access
+
+KNOWN LIMITATIONS:
+- Remaining work
+- Unresolved issues
+
+ACCEPTANCE:
+- Passed
+- Partially passed
+- Failed
+
+NEXT TASK:
+- Recommended next task
+```
+
+The assistant must not claim tests passed unless they were actually executed.
+
+---
+
+# 24. Development Priority Matrix
+
+| Priority | Milestones | Reason |
+|---|---|---|
+| Critical | A–C | Repository, foundation, authentication and database |
+| Critical | E–J | Request-to-delivery platform |
+| High | D | Public customer experience |
+| High | K | First processing engine |
+| High | L | Document extraction |
+| High | M | Reports and BI |
+| High | N–O | Notifications and hardening |
+| High | P | Pilot readiness |
+
+The public website and backend can be developed in parallel only where shared dependencies and repository boundaries are clear.
+
+Security and authorisation are not optional late-stage tasks. They must be included throughout implementation.
+
+---
+
+# 25. Initial Engineering Sprint Plan
+
+The first sprint should not attempt to implement all of Milestone B.
+
+It should establish a verified starting point.
+
+### Sprint 0 — Repository assessment
+
+- [ ] Inspect repository.
+- [ ] Inspect dependencies.
+- [ ] Run existing build.
+- [ ] Run existing tests.
+- [ ] Inspect design tokens.
+- [ ] Identify existing routes.
+- [ ] Identify missing capabilities.
+- [ ] Produce repository assessment report.
+
+### Sprint 1 — Foundation
+
+- [ ] Confirm environment setup.
+- [ ] Establish database connection.
+- [ ] Select authentication solution.
+- [ ] Establish migration tooling.
+- [ ] Establish test environment.
+- [ ] Verify application build.
+- [ ] Confirm design system.
+
+### Sprint 2 — Identity and data model
+
+- [ ] Implement users.
+- [ ] Implement organisations.
+- [ ] Implement membership.
+- [ ] Implement roles.
+- [ ] Implement server-side permissions.
+- [ ] Implement audit foundation.
+- [ ] Test organisation isolation.
+
+Sprint durations should be based on actual progress and availability, not fixed calendar promises.
+
+---
+
+# 26. First Build Milestone
+
+The first meaningful end-to-end business milestone is:
+
+**A customer can submit a Data Processing & Consolidation request, upload authorised sample files, receive an internally prepared quotation, approve it and see a controlled execution status.**
+
+This proves the most important platform journey before we build the full processing engine.
+
+The second milestone will connect a real processing worker and deliver a validated consolidated dataset.
+
+Once this works, the same platform foundation can support PDF & Invoice Extraction and Reports & BI.
+
+---
+
+# 27. Final Engineering Principle
+
+Build Workora as a reliable managed-service business supported by software—not as a complicated software platform searching for a business purpose.
+
+Every development decision must serve at least one of these outcomes:
+
+- Better customer experience.
+- More reliable delivery.
+- Stronger data protection.
+- Higher processing quality.
+- Lower operational complexity.
+- Sustainable commercial operation.
+
+If a feature does not materially support one of these outcomes, it should not automatically enter V1.
+
+**Document status:** Proposed V1 engineering baseline. Final implementation sequencing and file changes must be validated against the actual GitHub repository before coding begins.
+

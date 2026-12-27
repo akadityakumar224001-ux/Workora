@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "workora-engine"
+version = "0.1.0"
+description = "Workora modular business-processing engine (foundation)"
+readme = "README.md"
+requires-python = ">=3.12"
+# Intentionally zero runtime dependencies for the E1/E2 foundation.
+# Add and pin approved dependencies only when their corresponding module is built
+# (see WORKORA-ENGINE-IMPLEMENTATION-PLAN.md §6).
+dependencies = []
+
+[project.scripts]
+workora-engine = "workora_engine.cli.main:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["workora_engine"]
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
+show_error_codes = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "N", "RUF"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]

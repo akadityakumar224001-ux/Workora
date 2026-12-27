@@ -1,0 +1,35 @@
+{
+  "rule_id": "dedup_invoices_v1",
+  "rule_version": "1.0.0",
+  "pipeline_version": "0.6.0",
+  "exact_match_enabled": true,
+  "case_sensitive": false,
+  "trim_whitespace": true,
+  "collapse_whitespace": true,
+  "null_policy": "EXCLUDE_FROM_MATCH",
+  "numeric_fields": ["amount"],
+  "date_fields": ["invoice_date"],
+  "identifier_fields": ["vendor_id", "invoice_number"],
+  "business_key_fields": ["vendor_id", "invoice_number"],
+  "conflict_check_fields": ["amount", "invoice_date"],
+  "legitimate_repeat_fields": ["line_no"],
+  "fuzzy_enabled": true,
+  "fuzzy_fields": ["vendor_name"],
+  "blocking_prefix_length": 3,
+  "fuzzy_similarity_threshold": 0.82,
+  "max_candidate_group_size": 200,
+  "allow_auto_exclude_exact": false,
+  "allow_auto_merge_exact": false,
+  "survivorship": {
+    "criteria": ["SOURCE_PRIORITY", "LATEST_TIMESTAMP", "COMPLETENESS"],
+    "source_priority_map": {
+      "erp_export": 1,
+      "manual_sheet": 2
+    },
+    "timestamp_field": "updated_at",
+    "require_review_on_tie": true
+  },
+  "output_formats": ["CSV"],
+  "sanitize_formula_injection": true,
+  "enforce_idempotency": true
+}

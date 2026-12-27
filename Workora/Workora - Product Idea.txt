@@ -1,0 +1,2006 @@
+# WORKORA
+## Customer Request & Quotation Journey
+### Product Requirements, Functional Specification, Technical Requirements & End-to-End Testing
+
+**Document ID:** WORKORA-PRD-001  
+**Version:** 1.0  
+**Status:** Product specification  
+**Product:** Workora  
+**Tagline:** We handle the work behind your business.
+
+---
+
+# 1. Executive Summary
+
+Workora is a managed business services platform through which customers request completed business outcomes without needing to configure software, develop scripts, manage integrations or operate technical workflows themselves.
+
+The Customer Request & Quotation Journey is the central operating experience connecting customers with Workora's service delivery team.
+
+Customers should be able to:
+
+1. Discover a service or select a ready-made template.
+2. Explain their business problem in plain language.
+3. Provide relevant files or authorised data sources.
+4. Select optional services and add-ons.
+5. Submit their requirements.
+6. Receive clarification questions when necessary.
+7. Receive a transparent quotation and estimated delivery timeline.
+8. Approve or decline the quotation.
+9. Track the progress of their request.
+10. Receive completed deliverables and request agreed corrections.
+
+Workora's internal team should be able to review, assess, scope, price, approve and manage every request through a central workspace.
+
+**Core product principle:**
+
+Customers explain WHAT they need. Workora determines HOW to deliver it.
+
+The platform must hide unnecessary technical complexity from customers while giving Workora sufficient control over scope, pricing, quality and delivery.
+
+# 2. Product Scope
+
+## 2.1 Services included in the initial launch
+
+### Service 01 — Data Processing & Consolidation
+
+Capabilities:
+- Multiple Excel, CSV and supported file formats.
+- Multi-file consolidation.
+- Schema and format standardisation.
+- Data transformation and mapping.
+- Duplicate and conflict detection.
+- Data quality validation.
+- Reconciliation and exception reporting.
+- Large dataset processing, subject to validated capacity.
+- Repeatable processing workflows.
+
+### Service 02 — PDF & Invoice Extraction
+
+Capabilities:
+- Bulk PDF processing.
+- Scanned PDF and image extraction.
+- Multiple invoice layouts.
+- Multi-page document processing.
+- OCR and structured data extraction.
+- Invoice field validation.
+- Duplicate invoice detection.
+- Consolidated invoice registers.
+- Exception reports.
+
+Optional paid add-ons:
+
+**Invoice Reconciliation**
+- Invoice versus purchase order.
+- Invoice versus goods receipt.
+- Invoice versus payment records.
+- Vendor statement reconciliation.
+- Missing and mismatched record reporting.
+
+**Document Source Integrations**
+- Gmail.
+- Outlook.
+- Slack.
+- Supported shared storage and other approved sources.
+
+These integrations must be assessed for permissions, technical feasibility and setup requirements before being quoted.
+
+### Service 03 — Reports & Business Intelligence
+
+Capabilities:
+- Ready-made reporting templates.
+- Executive dashboards.
+- Sales and revenue reports.
+- Finance and profitability reports.
+- Operations dashboards.
+- HR and workforce analytics.
+- Data quality reports.
+- Custom reporting.
+- Multi-source reporting.
+- Complex KPI calculations.
+- Historical and period comparisons.
+- Recurring report generation.
+
+Customers may select an existing template or request a fully customised report.
+
+## 2.2 Excluded from the initial launch
+
+- Business Workflow Automation as a standalone service.
+- Automated enterprise-wide system transformations.
+- Self-service automation builders.
+- Customer-managed n8n configuration.
+- Automatic payment execution.
+- Unrestricted integrations with customer systems.
+- Autonomous AI approval of quotations.
+- Complex subscription and billing engines.
+- Unlimited revisions or unlimited recurring processing.
+
+These are not required to launch the initial request and quotation experience.
+
+# 3. Product Objectives
+
+The platform must achieve the following:
+
+1. Make submitting a service request straightforward.
+2. Reduce unnecessary customer communication.
+3. Collect enough information for Workora to assess a request.
+4. Prevent incomplete or ambiguous quotations.
+5. Support both simple and complex business requirements.
+6. Allow customers to start from templates.
+7. Support optional paid add-ons.
+8. Keep pricing and delivery estimates transparent.
+9. Provide a complete record of customer approvals and scope changes.
+10. Allow internal staff to manage requests without complicated project-management software.
+
+## 3.1 Success criteria
+
+Measure:
+
+- Request completion rate.
+- Percentage of requests requiring clarification.
+- Time from submission to first review.
+- Time from submission to quotation.
+- Quote acceptance rate.
+- Request abandonment rate.
+- Average quotation value.
+- Scope-change frequency.
+- On-time delivery rate.
+- Rework and correction rate.
+- Customer satisfaction.
+
+Do not introduce fabricated performance claims or targets. Establish baseline metrics during the pilot.
+
+# 4. User Roles & Permissions
+
+## 4.1 Guest customer
+
+Can:
+- Browse services.
+- Browse templates.
+- View service descriptions.
+- Start a request.
+- Provide basic contact information.
+
+Cannot:
+- View other customer requests.
+- Access private deliverables.
+- View internal quotations or notes.
+
+## 4.2 Registered customer
+
+Can:
+- Create requests.
+- Save incomplete requests.
+- Upload authorised files.
+- View their own requests.
+- Respond to clarification questions.
+- Review quotations.
+- Accept or decline quotations.
+- View progress.
+- Download completed deliverables.
+- Request corrections.
+- View their own request history.
+
+## 4.3 Workora operator
+
+Can:
+- Review incoming requests.
+- Inspect permitted customer files.
+- Ask clarification questions.
+- Assess complexity.
+- Prepare quotations.
+- Update request statuses.
+- Manage delivery milestones.
+- Upload deliverables.
+- Communicate with customers.
+
+## 4.4 Workora administrator
+
+Can:
+- Manage users and roles.
+- Manage service catalogues.
+- Manage templates and add-ons.
+- Configure pricing rules.
+- Approve quotations where required.
+- View operational metrics.
+- Manage platform settings.
+- Review audit history.
+
+Sensitive actions must be permission-controlled and recorded.
+
+# 5. Customer Journey Overview
+
+The complete journey follows this sequence:
+
+1. Discover.
+2. Select.
+3. Describe.
+4. Provide data.
+5. Submit.
+6. Review.
+7. Clarify.
+8. Quote.
+9. Approve.
+10. Execute.
+11. Quality check.
+12. Deliver.
+13. Correct or close.
+
+The customer must always know what stage their request has reached and what action, if any, is required from them.
+
+# 6. Customer-Facing Experience
+
+## 6.1 Service discovery
+
+The customer can access the three primary services through the Workora homepage or service catalogue.
+
+Each service page must explain:
+
+- What the service does.
+- Problems it solves.
+- Typical deliverables.
+- Available templates, where applicable.
+- Optional add-ons.
+- Supported input formats.
+- Example use cases.
+- How to get started.
+
+Do not expose implementation details such as Python libraries, OCR engines, internal processing frameworks or infrastructure architecture.
+
+Primary CTA: **Get Started**
+
+Secondary CTA, where relevant: **Explore Templates**
+
+## 6.2 Template selection
+
+Templates should be available for Reports & Business Intelligence and may also be offered for repeatable data-processing and invoice-processing tasks.
+
+Each template must have:
+
+- Unique template ID.
+- Template name.
+- Description.
+- Category.
+- Preview image.
+- Example output.
+- Required inputs.
+- Optional inputs.
+- Included features.
+- Limitations.
+- Default deliverable format.
+- Active/inactive status.
+
+Examples:
+
+Reports & BI:
+- Executive Management Dashboard.
+- Sales Performance Dashboard.
+- Revenue Analysis.
+- Finance & Profitability.
+- HR & Workforce Analytics.
+- Operations Performance.
+- Data Quality Dashboard.
+
+Data Processing:
+- Multi-file Consolidation.
+- Data Standardisation.
+- Duplicate Detection.
+- Data Reconciliation.
+
+PDF & Invoice Extraction:
+- Invoice Register.
+- Bulk Invoice Extraction.
+- Invoice Data Validation.
+
+A template is a starting point, not a guarantee that every customer dataset will work without modification.
+
+### Template selection behaviour
+
+When a customer selects a template:
+
+1. Display a short explanation.
+2. Show a sample preview.
+3. Explain required input data.
+4. Identify optional customisations.
+5. Allow the customer to continue or choose another template.
+6. Store the selected template ID in the request.
+
+The customer must not be required to select a template. Custom requests must remain supported.
+
+# 7. Request Creation
+
+## 7.1 Request entry point
+
+Customers can initiate a request through:
+
+- A service page.
+- A template page.
+- Their customer workspace.
+- A direct request link.
+
+The request must retain the originating service and template information.
+
+## 7.2 Request form structure
+
+Use a progressive, multi-step interface rather than presenting every field on one large form.
+
+### Step 1 — What do you need?
+
+Required:
+- Selected service.
+- Short task description.
+
+Optional:
+- Selected template.
+- Desired outcome.
+- Additional context.
+
+Example:
+
+"I receive monthly sales reports from different regional teams. I want them consolidated into one standard report with duplicate checks and a management summary."
+
+The description should accept ordinary business language, not technical terminology.
+
+### Step 2 — Business requirements
+
+Collect only information relevant to the selected service.
+
+**Data Processing**
+- Number of source files, if known.
+- Approximate record volume, if known.
+- Input formats.
+- Expected output.
+- Processing frequency.
+- Known data-quality problems.
+
+**PDF & Invoice Extraction**
+- Approximate document volume.
+- Document formats.
+- Number of invoice layouts, if known.
+- Required extraction fields.
+- Processing frequency.
+- Whether validation is required.
+
+**Reports & Business Intelligence**
+- Selected template, if applicable.
+- Required KPIs.
+- Source data types.
+- Reporting frequency.
+- Desired output: Excel, PDF, interactive dashboard or another supported format.
+- Required customisations.
+
+These fields must adapt to the service. Do not show invoice questions to a dashboard customer.
+
+### Step 3 — Optional add-ons
+
+Display only relevant add-ons.
+
+For invoice extraction:
+- Invoice reconciliation.
+- Gmail integration.
+- Outlook integration.
+- Slack integration.
+- Other supported source integrations.
+
+For other services:
+- Recurring processing.
+- Additional validation.
+- Custom exception reports.
+- Additional output formats.
+- Supported source integrations, where appropriate.
+
+Every add-on must explain:
+- What it includes.
+- What information is needed.
+- Whether it carries additional charges.
+- Whether a technical assessment is required.
+
+Do not automatically select paid add-ons.
+
+### Step 4 — File and data submission
+
+Allow:
+- Excel.
+- CSV.
+- PDF.
+- JPG.
+- PNG.
+- TIFF.
+- ZIP archives containing supported files.
+- Other explicitly supported formats.
+
+File uploads must be optional unless a particular request cannot be assessed without them.
+
+Explain that customers should upload only information they are authorised to share.
+
+Offer alternatives:
+- Anonymised sample.
+- Redacted sample.
+- Representative sample.
+- Securely arranged data handoff after assessment.
+
+### Step 5 — Frequency and delivery expectations
+
+Frequency options:
+- One-time.
+- Daily.
+- Weekly.
+- Monthly.
+- Other recurring schedule.
+
+Collect desired delivery date as an optional preference.
+
+Do not promise a delivery date before Workora has assessed capacity and complexity.
+
+### Step 6 — Contact information
+
+Collect:
+- Contact name.
+- Business email.
+- Company name, optional.
+- Contact number, optional.
+- Country or region, where required for commercial operations.
+
+If the customer is authenticated, prepopulate available profile information.
+
+Avoid asking for information already collected.
+
+### Step 7 — Review and submit
+
+Display a clear summary:
+
+- Selected service.
+- Selected template.
+- Task description.
+- Main requirements.
+- Selected add-ons.
+- Uploaded file names.
+- Processing frequency.
+- Contact information.
+
+The customer can return to previous steps and make corrections.
+
+Before submission, require acknowledgement of:
+- Customer authority to provide submitted data.
+- Privacy and data-handling terms.
+- Request submission terms.
+
+Do not require acceptance of a quotation or payment at this stage.
+
+# 8. File Upload & Document Handling
+
+File handling is a critical production requirement.
+
+## 8.1 Upload capabilities
+
+Support:
+- Multiple file selection.
+- Drag and drop.
+- Upload progress.
+- Individual file removal.
+- Retry after upload failure.
+- File type validation.
+- File size validation.
+- File status display.
+
+Enforce configurable limits for:
+- Maximum individual file size.
+- Maximum total request size.
+- Maximum number of files.
+- Maximum archive expansion size.
+- Maximum archive nesting depth.
+
+Do not hardcode limits throughout the application. Maintain central configuration and validate limits on the server.
+
+## 8.2 File validation
+
+The server must validate:
+- File extension.
+- Actual file signature.
+- MIME type.
+- File size.
+- Archive contents.
+- File integrity.
+- Malware scanning status.
+
+Do not trust browser-provided MIME types or file names.
+
+Reject:
+- Unsupported formats.
+- Corrupt files.
+- Malicious files.
+- Invalid archives.
+- Files exceeding configured limits.
+- Password-protected documents that cannot be processed, unless an approved password-handling workflow exists.
+
+## 8.3 Upload failure handling
+
+If a file fails:
+
+- Show which file failed.
+- Explain the issue in plain language.
+- Preserve successfully uploaded files.
+- Allow the failed file to be retried.
+- Do not submit a request with files incorrectly marked as uploaded.
+
+A browser refresh must not create duplicate file records or duplicate requests.
+
+## 8.4 Security
+
+Files must:
+- Be stored privately.
+- Never be exposed through public file URLs.
+- Be associated with the correct customer and request.
+- Be accessible only to authorised users.
+- Be scanned before internal processing.
+- Be encrypted in transit and at rest.
+- Have an auditable access history for sensitive operations.
+
+Implement configurable retention and deletion policies.
+
+Do not retain customer documents indefinitely.
+
+# 9. Request Submission
+
+On successful submission:
+
+1. Validate the complete request on the server.
+2. Generate a unique request reference.
+3. Save request details.
+4. Associate uploaded files.
+5. Save selected service, template and add-ons.
+6. Record submission time.
+7. Set initial status to `SUBMITTED`.
+8. Create an internal review task.
+9. Send a customer acknowledgement.
+10. Notify the Workora operations team.
+
+Example reference:
+
+`WRK-2026-000001`
+
+Reference numbers must be unique and generated safely under concurrent submissions.
+
+## 9.1 Duplicate submission protection
+
+Prevent accidental duplicate requests caused by:
+- Double-clicking submit.
+- Browser refresh.
+- Network retries.
+- Slow server responses.
+- Repeated API requests.
+
+Use idempotency protection or an equivalent reliable mechanism.
+
+The customer must receive one request reference for one successful submission.
+
+# 10. Workora Internal Review Workspace
+
+The internal workspace is the control centre for all customer requests.
+
+## 10.1 Request inbox
+
+Display:
+- Request reference.
+- Customer.
+- Service.
+- Template.
+- Submission date.
+- Add-ons.
+- Current status.
+- Assigned operator.
+- Review priority.
+
+Support:
+- Search.
+- Filtering.
+- Sorting.
+- Pagination.
+- Status-based views.
+
+## 10.2 Request detail page
+
+Show:
+
+**Customer information**
+- Customer name.
+- Email.
+- Company.
+- Contact information.
+
+**Request details**
+- Description.
+- Service.
+- Template.
+- Business requirements.
+- Frequency.
+- Desired delivery date.
+
+**Files**
+- Uploaded files.
+- File metadata.
+- Validation status.
+- Secure preview/download where permitted.
+
+**Commercial details**
+- Selected add-ons.
+- Estimated complexity.
+- Quotation status.
+- Quoted price.
+- Delivery estimate.
+
+**Internal notes**
+- Technical assessment.
+- Risks.
+- Missing information.
+- Scope assumptions.
+- Operational comments.
+
+Internal notes must never be visible to the customer.
+
+## 10.3 Review actions
+
+The operator can:
+
+- Start review.
+- Assign the request.
+- Request clarification.
+- Mark the request as unsuitable.
+- Mark it as requiring further assessment.
+- Prepare a quotation.
+- Reject with a reason.
+- Close an invalid or duplicate request.
+
+Every action must be permission-controlled and logged.
+
+# 11. Clarification Workflow
+
+Some requests will not contain enough information for accurate pricing.
+
+The system must support a clarification cycle.
+
+Example:
+
+Customer: "I need all my invoices processed."
+
+Workora may need to ask:
+- Approximately how many invoices are received each month?
+- Are invoices mostly digital PDFs or scanned documents?
+- Do you require reconciliation against purchase orders?
+- Where are invoices currently received?
+
+## 11.1 Clarification features
+
+Operators can:
+- Create a clarification question.
+- Add multiple questions.
+- Specify whether an answer is mandatory.
+- Set a response due date.
+- Send the questions to the customer.
+
+Customers can:
+- View questions.
+- Submit answers.
+- Attach additional files.
+- Ask for clarification.
+- Save their response before submitting.
+
+When the customer responds:
+- Notify the assigned operator.
+- Record the response.
+- Restore the request to the appropriate review state.
+
+A request may have multiple clarification rounds.
+
+Do not automatically reject a request merely because a customer has not answered immediately.
+
+Use configurable reminders and escalation rules.
+
+# 12. Assessment & Feasibility
+
+Before issuing a quotation, Workora must assess:
+
+- Whether the requested outcome is technically feasible.
+- Whether the source files are readable.
+- Whether the data volume is manageable.
+- Whether integrations are supported.
+- Whether external permissions are available.
+- Whether the required output is achievable.
+- Whether the delivery timeline is realistic.
+- Whether sufficient capacity exists.
+- Whether the request presents security or compliance concerns.
+
+For complex datasets or high-volume documents, use a representative sample or a controlled feasibility assessment.
+
+Do not promise unlimited processing capacity.
+
+If a request is outside Workora's supported scope:
+- Explain the limitation.
+- Suggest a smaller supported scope if possible.
+- Allow the customer to revise the request.
+- Reject it with a clear reason when necessary.
+
+AI may assist with requirement classification, summaries and draft clarification questions. It must not independently approve feasibility, commit pricing or guarantee delivery.
+
+# 13. Quotation Management
+
+The quotation is a formal commercial offer, not an informal chat message.
+
+## 13.1 Quotation contents
+
+Each quotation must include:
+
+- Quotation reference.
+- Associated request reference.
+- Customer details.
+- Service.
+- Template, if applicable.
+- Scope of work.
+- Included deliverables.
+- Add-ons.
+- Exclusions.
+- Customer responsibilities.
+- Assumptions.
+- Price breakdown.
+- Applicable taxes.
+- Total payable amount.
+- Currency.
+- Estimated delivery timeline.
+- Quote validity date.
+- Revision/correction terms.
+- Recurring charges, if applicable.
+- Payment terms.
+
+## 13.2 Pricing model
+
+Support:
+- Fixed-price quotation.
+- Scope-based quotation.
+- Volume-based pricing.
+- Setup fee.
+- Optional add-on charges.
+- Recurring service charges.
+
+For complex work, pricing must be manually reviewed and approved.
+
+The platform may provide internal pricing suggestions, but the final commercial amount must be approved by an authorised operator.
+
+## 13.3 Quote breakdown
+
+Example:
+
+| Component | Amount |
+|---|---:|
+| Invoice extraction | ₹X |
+| Invoice reconciliation add-on | ₹X |
+| Source integration setup | ₹X |
+| Additional customisation | ₹X |
+| Subtotal | ₹X |
+| Applicable tax | ₹X |
+| Total | ₹X |
+
+Amounts above are placeholders, not actual Workora pricing.
+
+## 13.4 Quotation versioning
+
+Every revised quotation must create a new version.
+
+Never overwrite a quotation that the customer has already received.
+
+Maintain:
+- Version number.
+- Created date.
+- Created by.
+- Previous amount.
+- Revised amount.
+- Reason for revision.
+- Scope differences.
+- Customer response.
+
+Only the latest valid quotation may be accepted.
+
+## 13.5 Quotation validity
+
+Each quotation must have a validity date.
+
+When it expires:
+- Prevent acceptance.
+- Display an expired status.
+- Allow the customer to request a revised quotation.
+- Notify the operator.
+
+An expired quotation must not be silently reactivated.
+
+# 14. Customer Quotation Approval
+
+Customers must be able to:
+
+- Review quotation details.
+- Download the quotation.
+- Accept the quotation.
+- Decline the quotation.
+- Request a revision.
+- Ask a question.
+
+Acceptance must explicitly confirm the quoted scope, price, delivery estimate and terms.
+
+## 14.1 Acceptance behaviour
+
+On acceptance:
+
+1. Verify that the quotation is current.
+2. Verify that it has not expired.
+3. Verify customer authority.
+4. Record the accepted version.
+5. Record acceptance time.
+6. Record the accepting user.
+7. Preserve the accepted quotation.
+8. Move the request to the approved state.
+9. Notify Workora.
+10. Notify the customer of the next steps.
+
+Use server-side transaction handling to prevent simultaneous acceptance of conflicting quotation versions.
+
+## 14.2 Decline behaviour
+
+If declined:
+- Record the reason if supplied.
+- Preserve the quotation.
+- Mark it declined.
+- Allow the operator to close the request or discuss alternatives.
+
+## 14.3 Revision request
+
+If the customer requests a revision:
+- Do not treat the old quote as accepted.
+- Reopen the quotation discussion.
+- Record the requested change.
+- Require a revised quotation when scope or price changes.
+
+# 15. Scope Change Management
+
+Scope changes are a major source of delivery disputes.
+
+After quotation approval, any material change must be recorded.
+
+Examples:
+- Additional files or records.
+- New source systems.
+- New reconciliation rules.
+- Additional dashboards.
+- New output formats.
+- Higher processing frequency.
+- New business rules.
+
+The operator must assess the impact.
+
+If additional cost or time is required:
+1. Create a change request.
+2. Explain the impact.
+3. Issue a revised or supplemental quotation.
+4. Obtain customer approval.
+5. Continue only after approval.
+
+Do not silently add paid work to an approved request.
+
+# 16. Request Execution & Progress Tracking
+
+Once approved, the request enters delivery.
+
+Customer-facing statuses:
+
+| Status | Meaning |
+|---|---|
+| Submitted | Request received |
+| Under Review | Workora is assessing the requirements |
+| Awaiting Customer | Additional information is required |
+| Quotation Sent | Commercial offer available |
+| Revision Requested | Customer wants changes to the quote |
+| Approved | Customer accepted the quotation |
+| In Progress | Workora is executing the work |
+| Quality Review | Deliverables are being checked |
+| Delivered | Deliverables are available |
+| Correction Requested | Customer has requested an agreed correction |
+| Completed | Work is closed |
+| Declined | Customer declined the quotation |
+| Cancelled | Request was cancelled |
+| Rejected | Workora cannot undertake the request |
+| On Hold | Work is temporarily paused |
+
+Internal workflow statuses may be more detailed, but customers should see a simple and understandable version.
+
+Every status change must record:
+- Previous status.
+- New status.
+- Timestamp.
+- Acting user or system process.
+- Reason, where applicable.
+
+Customers should not see confidential internal notes.
+
+# 17. Deliverables & Quality Assurance
+
+Before delivery, Workora must perform an appropriate quality review.
+
+## 17.1 Data Processing QA
+
+Check:
+- Input file completeness.
+- Record counts.
+- Transformation logic.
+- Duplicate handling.
+- Schema consistency.
+- Reconciliation totals.
+- Exception reporting.
+- Output file integrity.
+
+## 17.2 Invoice Extraction QA
+
+Check:
+- Required field extraction.
+- Document coverage.
+- Invoice number and date formats.
+- Tax and total calculations.
+- Duplicate detection.
+- Uncertain extraction flags.
+- Exception records.
+- Reconciliation results, when purchased.
+
+## 17.3 Reports & BI QA
+
+Check:
+- Data source completeness.
+- KPI calculations.
+- Filter behaviour.
+- Totals and aggregations.
+- Historical comparisons.
+- Date and currency handling.
+- Dashboard rendering.
+- Refresh behaviour.
+- Access permissions.
+
+## 17.4 Delivery package
+
+Depending on the quotation, deliver:
+- Excel files.
+- CSV files.
+- PDF reports.
+- Interactive dashboards.
+- Reconciliation summaries.
+- Exception reports.
+- Supporting documentation.
+- Agreed scripts or other deliverables, where explicitly included.
+
+Do not expose internal source files or technical implementation materials unless included in the agreed scope.
+
+## 17.5 Delivery notification
+
+Notify the customer when:
+- Deliverables are ready.
+- A new version is uploaded.
+- An agreed correction is completed.
+
+Files must be delivered through secure, authorised access.
+
+# 18. Corrections & Closure
+
+Customers may request corrections within the agreed correction period.
+
+The system must distinguish:
+
+**Included correction**
+- Workora's output does not match the approved requirements.
+- An agreed calculation is incorrect.
+- A deliverable is missing.
+- A defect is identified in the delivered work.
+
+**New scope**
+- Customer changes requirements.
+- New data sources are introduced.
+- New calculations or dashboards are requested.
+- Additional processing is required beyond the approved scope.
+
+New scope must be quoted separately.
+
+The operator can:
+- Accept a correction request.
+- Request more information.
+- Reject it with a documented reason.
+- Mark it resolved.
+
+After completion:
+- Preserve the final deliverables.
+- Record closure.
+- Retain the request history.
+- Make the request available in customer history.
+
+# 19. Notifications & Communication
+
+Notifications should be event-based.
+
+Customer notifications:
+- Request submitted.
+- Request received.
+- Clarification required.
+- Clarification received.
+- Quotation available.
+- Quotation expiring.
+- Quotation accepted.
+- Quotation declined.
+- Scope change requiring approval.
+- Work started.
+- Delivery available.
+- Correction update.
+- Request completed.
+
+Internal notifications:
+- New request.
+- New clarification response.
+- Quotation awaiting approval.
+- Quote accepted.
+- Delivery approaching.
+- Delivery overdue.
+- Customer correction request.
+- Failed upload or processing event requiring attention.
+
+Email is sufficient for the initial release.
+
+In-app notifications can be introduced alongside the customer workspace.
+
+Prevent notification duplication and do not send sensitive file contents through email.
+
+# 20. Customer Workspace
+
+The customer workspace should be simple, not a complicated project-management dashboard.
+
+Primary areas:
+
+**Overview**
+- Active requests.
+- Awaiting customer action.
+- Quotations awaiting approval.
+- Recent deliveries.
+
+**My Requests**
+- Request reference.
+- Service.
+- Submission date.
+- Current status.
+
+**Quotations**
+- Active quotations.
+- Expired quotations.
+- Accepted quotations.
+- Declined quotations.
+
+**Deliverables**
+- Completed work.
+- Download links.
+- Delivery history.
+
+**Profile**
+- Contact details.
+- Company information.
+- Notification preferences.
+
+Customers must only access their own records.
+
+# 21. Internal Operations Workspace
+
+The Workora team needs a simple operational dashboard.
+
+Main sections:
+
+1. New Requests.
+2. Under Review.
+3. Awaiting Customer.
+4. Quotations.
+5. Approved Jobs.
+6. Active Delivery.
+7. Quality Review.
+8. Completed Jobs.
+9. Customers.
+10. Service and Template Management.
+
+Useful summary metrics:
+- New requests.
+- Pending reviews.
+- Quotes awaiting approval.
+- Active jobs.
+- Overdue deliveries.
+- Completed jobs.
+- Revenue from accepted quotations.
+
+Do not build a full CRM or enterprise project-management suite for V1.
+
+# 22. Core Data Model
+
+The application must use a relational data model with explicit relationships and appropriate indexes.
+
+Recommended entities:
+
+### Users
+- id
+- name
+- email
+- password/authentication reference
+- role
+- status
+- created_at
+
+### Customers
+- id
+- user_id
+- company_name
+- contact_details
+- country
+- created_at
+
+### Services
+- id
+- name
+- description
+- status
+
+### Templates
+- id
+- service_id
+- name
+- description
+- configuration
+- status
+
+### Requests
+- id
+- request_reference
+- customer_id
+- service_id
+- template_id
+- description
+- requirements
+- frequency
+- status
+- assigned_operator_id
+- submitted_at
+- created_at
+- updated_at
+
+### Request Files
+- id
+- request_id
+- original_filename
+- storage_key
+- file_type
+- file_size
+- validation_status
+- malware_scan_status
+- uploaded_at
+
+### Add-ons
+- id
+- service_id
+- name
+- description
+- pricing_configuration
+- status
+
+### Request Add-ons
+- id
+- request_id
+- add_on_id
+- configuration
+- status
+
+### Clarifications
+- id
+- request_id
+- created_by
+- question
+- response
+- status
+- created_at
+- responded_at
+
+### Quotations
+- id
+- request_id
+- version
+- currency
+- subtotal
+- tax
+- total
+- scope
+- assumptions
+- exclusions
+- delivery_estimate
+- validity_date
+- status
+- created_by
+- created_at
+
+### Quotation Items
+- id
+- quotation_id
+- description
+- quantity
+- unit_price
+- total
+
+### Quote Decisions
+- id
+- quotation_id
+- customer_id
+- decision
+- decision_reason
+- accepted_at
+
+### Scope Changes
+- id
+- request_id
+- description
+- cost_impact
+- timeline_impact
+- status
+- quotation_id
+
+### Deliverables
+- id
+- request_id
+- filename
+- storage_key
+- version
+- uploaded_by
+- created_at
+
+### Notifications
+- id
+- user_id
+- event_type
+- channel
+- status
+- sent_at
+
+### Audit Logs
+- id
+- actor_id
+- entity_type
+- entity_id
+- action
+- previous_value
+- new_value
+- timestamp
+
+All important records should have creation and update timestamps. Use appropriate foreign keys, unique constraints, transaction handling and retention rules.
+
+The final implementation may adjust this model after architecture review, but must preserve the underlying business requirements.
+
+# 23. Technical Architecture Requirements
+
+The implementation should fit the existing Workora repository.
+
+Current project context:
+- Next.js 16 App Router.
+- React 19.
+- TypeScript with strict mode.
+- Existing global CSS and design tokens.
+- Playwright for browser testing.
+- npm package management.
+
+## 23.1 Application layers
+
+**Frontend**
+- Responsive customer-facing website.
+- Request wizard.
+- Customer workspace.
+- Internal operator workspace.
+- Admin configuration.
+
+**Backend**
+- Authenticated APIs.
+- Request validation.
+- Quotation management.
+- Workflow state transitions.
+- File handling.
+- Notification orchestration.
+- Audit logging.
+
+**Database**
+- Relational persistent storage.
+- Referential integrity.
+- Transaction-safe commercial actions.
+- Indexes for common queries.
+
+**File storage**
+- Private object storage or equivalent.
+- Temporary upload handling.
+- Malware scanning.
+- Signed, short-lived download access.
+
+**Background processing**
+- Email delivery.
+- File scanning.
+- Scheduled reminders.
+- Expiration checks.
+- Retryable background tasks.
+
+Do not introduce unnecessary infrastructure until the workload requires it.
+
+## 23.2 API design
+
+Use versioned API endpoints.
+
+Suggested endpoint structure:
+
+`/api/v1/services`
+
+`/api/v1/templates`
+
+`/api/v1/requests`
+
+`/api/v1/requests/{id}`
+
+`/api/v1/requests/{id}/files`
+
+`/api/v1/requests/{id}/clarifications`
+
+`/api/v1/requests/{id}/quotations`
+
+`/api/v1/quotations/{id}/accept`
+
+`/api/v1/quotations/{id}/decline`
+
+`/api/v1/requests/{id}/scope-changes`
+
+`/api/v1/requests/{id}/deliverables`
+
+`/api/v1/notifications`
+
+`/api/v1/admin/services`
+
+`/api/v1/admin/templates`
+
+Use consistent response structures, validation errors, authentication and authorisation.
+
+Do not expose database IDs unnecessarily in customer-facing interfaces.
+
+## 23.3 Reliability requirements
+
+Implement:
+- Server-side validation.
+- Database transactions.
+- Idempotency for sensitive operations.
+- Safe retries.
+- Structured error logging.
+- Request tracing.
+- Background job monitoring.
+- Rate limiting.
+- Notification delivery tracking.
+- Backup and recovery procedures.
+
+Never rely solely on frontend validation.
+
+# 24. Security, Privacy & Data Protection
+
+Security is a release requirement, not a future enhancement.
+
+Implement:
+
+- Secure authentication.
+- Role-based access control.
+- Server-side ownership checks.
+- Protection against cross-customer data access.
+- Secure password handling through a trusted authentication system.
+- Session expiration and revocation.
+- CSRF protections where applicable.
+- XSS prevention.
+- SQL injection prevention.
+- Rate limiting.
+- Secure file storage.
+- Malware scanning.
+- Encryption in transit and at rest.
+- Audit logging.
+- Backup and recovery.
+- Data retention and deletion workflows.
+
+## 24.1 Customer data ownership
+
+Customers retain ownership of the data they submit.
+
+Workora may process it only for the agreed service and authorised purposes.
+
+## 24.2 Third-party integrations
+
+For Gmail, Outlook, Slack and other integrations:
+
+- Obtain explicit customer authorisation.
+- Request minimum required permissions.
+- Store credentials or tokens securely.
+- Never expose tokens to the browser.
+- Allow customers to disconnect integrations.
+- Revoke or delete stored access credentials when appropriate.
+- Record integration activity.
+- Handle expired permissions safely.
+
+Do not request full mailbox or workspace access if a narrower permission is available.
+
+## 24.3 AI usage
+
+AI may assist with:
+- Requirement summaries.
+- Request categorisation.
+- Draft clarification questions.
+- Draft quotation descriptions.
+- Internal recommendations.
+
+AI must not independently:
+- Approve a commercial quotation.
+- Commit a delivery date.
+- Accept contractual terms.
+- Make financial payments.
+- Access customer data outside authorised scope.
+
+AI-generated information must be reviewed before it becomes a customer-facing commitment.
+
+# 25. Edge Cases & Required Behaviour
+
+The following scenarios must be explicitly tested.
+
+## Request creation
+
+1. Customer submits without a description.
+2. Customer selects no template.
+3. Customer selects a template but provides incomplete requirements.
+4. Customer changes service midway.
+5. Customer changes template midway.
+6. Customer navigates backwards and loses no entered data.
+7. Customer refreshes the page.
+8. Customer submits twice.
+9. Customer loses internet during submission.
+10. Server fails after file upload but before request creation.
+11. Customer has an existing draft.
+12. Customer submits multiple independent requests.
+
+## File handling
+
+13. Unsupported file extension.
+14. Incorrect MIME type.
+15. File extension does not match file contents.
+16. Corrupt file.
+17. Password-protected PDF.
+18. Malware detected.
+19. Empty file.
+20. File exceeds configured size.
+21. Too many files.
+22. Invalid ZIP archive.
+23. ZIP bomb or excessive archive expansion.
+24. Duplicate file upload.
+25. Same filename with different contents.
+26. Upload interrupted.
+27. Upload succeeds but confirmation is lost.
+28. Storage service unavailable.
+29. File deleted before review.
+30. Unauthorised user attempts to download a file.
+
+## Clarification
+
+31. Customer does not respond.
+32. Customer submits partial answers.
+33. Customer uploads additional files with answers.
+34. Customer submits multiple responses.
+35. Operator asks a second clarification round.
+36. Operator closes the request while clarification is pending.
+37. Customer responds after a request is closed.
+
+## Quotation
+
+38. Quote is missing an amount.
+39. Quote has invalid currency.
+40. Quote has negative line items.
+41. Quote contains inconsistent totals.
+42. Quote has expired.
+43. Quote is revised after delivery to customer.
+44. Customer accepts an older version.
+45. Two users attempt acceptance simultaneously.
+46. Customer declines.
+47. Customer requests revision.
+48. Operator attempts to change an accepted quote.
+49. Quote contains optional add-ons not selected by the customer.
+50. Tax calculation produces rounding differences.
+51. Customer accepts while the server response is delayed.
+
+## Scope changes
+
+52. Customer requests more files.
+53. Customer requests a new source integration.
+54. Customer changes processing frequency.
+55. Customer adds reconciliation.
+56. Customer changes the requested output.
+57. Operator attempts to start extra paid work without approval.
+
+## Execution and delivery
+
+58. Request is assigned to an inactive operator.
+59. Operator leaves or becomes unavailable.
+60. Delivery date becomes unrealistic.
+61. Job is placed on hold.
+62. Job is cancelled after approval.
+63. Quality review fails.
+64. Output file is corrupt.
+65. Delivery upload fails.
+66. Customer downloads an expired link.
+67. Customer requests a correction after the allowed period.
+68. Customer reports a defect.
+69. Customer requests new work disguised as a correction.
+70. Operator uploads a new deliverable version.
+
+## Security and concurrency
+
+71. Customer attempts to access another customer's request.
+72. Customer changes request IDs in API calls.
+73. Unauthenticated user calls a protected endpoint.
+74. Operator attempts an administrator-only action.
+75. Two operators edit the same quotation.
+76. Two requests generate references simultaneously.
+77. Notification provider is unavailable.
+78. Database connection drops during a transaction.
+79. Background job executes more than once.
+80. Customer disconnects an external integration during processing.
+
+For each scenario, define the expected outcome and verify it through automated or documented manual testing.
+
+# 26. Testing Strategy
+
+Testing must cover individual functions, application integration, browser behaviour, security and complete business journeys.
+
+## 26.1 Unit testing
+
+Test:
+- Form validation.
+- Pricing calculations.
+- Tax calculations.
+- Quote validity.
+- Request state transitions.
+- Add-on eligibility.
+- Template associations.
+- File validation.
+- Permission checks.
+- Idempotency.
+- Notification event generation.
+
+All commercial calculations should use decimal-safe arithmetic rather than floating-point approximations.
+
+## 26.2 API integration testing
+
+Test:
+- Request creation.
+- Request updates.
+- File association.
+- Clarification creation and responses.
+- Quotation creation.
+- Quote revision.
+- Quote acceptance.
+- Quote rejection.
+- Scope changes.
+- Deliverable creation.
+- Customer ownership.
+- Role permissions.
+
+Verify database state after each operation.
+
+## 26.3 Frontend testing
+
+Using Playwright, verify:
+
+- Navigation.
+- Service selection.
+- Template selection.
+- Request wizard.
+- Conditional form fields.
+- File upload.
+- Form validation.
+- Draft recovery.
+- Submission.
+- Customer workspace.
+- Quotation review.
+- Quote acceptance.
+- Quote decline.
+- Progress updates.
+- Deliverable downloads.
+- Correction requests.
+
+Test desktop, tablet and mobile layouts.
+
+## 26.4 End-to-end test scenarios
+
+### E2E-001: Basic data processing request
+
+1. Customer opens Workora.
+2. Selects Data Processing.
+3. Describes a consolidation requirement.
+4. Uploads sample Excel files.
+5. Selects one-time processing.
+6. Reviews the request.
+7. Submits.
+8. Operator receives request.
+9. Operator assesses the scope.
+10. Operator creates quotation.
+11. Customer receives quotation.
+12. Customer accepts.
+13. Operator starts delivery.
+14. Operator completes QA.
+15. Deliverables are uploaded.
+16. Customer downloads files.
+17. Request is completed.
+
+Expected result: Complete request lifecycle with accurate records and audit history.
+
+### E2E-002: Invoice extraction with reconciliation add-on
+
+1. Customer selects PDF & Invoice Extraction.
+2. Uploads multiple invoice files.
+3. Selects Invoice Reconciliation.
+4. Provides relevant purchase order or payment records.
+5. Submits the request.
+6. Operator reviews extraction and reconciliation requirements.
+7. Operator creates a quote with separate line items.
+8. Customer accepts.
+9. Workora completes extraction and reconciliation.
+10. QA validates totals and exceptions.
+11. Customer receives invoice register and reconciliation report.
+
+Expected result: Extraction and reconciliation are separately identifiable in the quote and deliverables.
+
+### E2E-003: Invoice extraction without reconciliation
+
+1. Customer selects invoice extraction.
+2. Uploads invoice files.
+3. Does not select reconciliation.
+4. Submits and accepts a quotation.
+5. Workora extracts invoice information.
+6. Customer receives structured output.
+
+Expected result: No reconciliation charges or reconciliation workflow are added.
+
+### E2E-004: Template-based dashboard request
+
+1. Customer selects Reports & BI.
+2. Opens template catalogue.
+3. Selects Sales Performance Dashboard.
+4. Reviews the sample preview.
+5. Uploads sales data.
+6. Specifies desired KPIs.
+7. Submits request.
+8. Operator checks the data and template suitability.
+9. Operator quotes any customisation separately.
+10. Customer approves.
+11. Workora builds and validates the dashboard.
+12. Customer receives the completed dashboard.
+
+Expected result: Template selection is preserved throughout the request and quotation.
+
+### E2E-005: Custom dashboard request
+
+Customer does not select a template, describes a custom requirement, provides sample files and receives a scope-based quotation.
+
+Expected result: Custom requests work independently of templates.
+
+### E2E-006: Clarification cycle
+
+1. Customer submits an incomplete request.
+2. Operator requests additional information.
+3. Customer receives notification.
+4. Customer provides answers and another file.
+5. Operator reviews the response.
+6. Operator issues quotation.
+
+Expected result: Request history remains intact and no duplicate request is created.
+
+### E2E-007: Quotation revision
+
+1. Operator sends quotation version 1.
+2. Customer requests a change.
+3. Operator updates scope.
+4. Version 2 is created.
+5. Customer accepts version 2.
+6. Customer attempts to accept version 1.
+
+Expected result: Version 1 cannot be accepted after being superseded.
+
+### E2E-008: Expired quotation
+
+1. Operator sends a quotation.
+2. Validity period expires.
+3. Customer attempts acceptance.
+4. System rejects acceptance and displays the expiry state.
+5. Customer requests a revised quote.
+
+Expected result: Expired commercial offers cannot be accepted.
+
+### E2E-009: Scope change
+
+1. Customer accepts a quotation.
+2. Customer requests additional work.
+3. Operator assesses the change.
+4. Additional cost and delivery impact are recorded.
+5. Customer approves the change.
+6. Work continues.
+
+Expected result: No additional paid work starts without approval.
+
+### E2E-010: Access control
+
+1. Customer A creates a request.
+2. Customer B logs in.
+3. Customer B attempts to access Customer A's request, files, quotation and deliverables through modified URLs and API identifiers.
+
+Expected result: All unauthorised access is denied.
+
+### E2E-011: Failed upload recovery
+
+1. Customer uploads multiple files.
+2. One upload fails.
+3. Customer retries the failed file.
+4. Customer submits.
+5. System checks file completeness.
+
+Expected result: Successfully uploaded files remain available and no incomplete upload is silently accepted.
+
+### E2E-012: Correction request
+
+1. Workora delivers a completed job.
+2. Customer reports a discrepancy against the agreed scope.
+3. Operator reviews the correction.
+4. Correction is accepted.
+5. Revised output is uploaded.
+6. Customer receives notification.
+
+Expected result: Correction history and deliverable versions are retained.
+
+# 27. Performance & Scalability
+
+Initial release requirements:
+
+- Responsive page rendering.
+- Efficient paginated request lists.
+- Indexed database queries.
+- Upload progress feedback.
+- Background notification delivery.
+- No long-running file processing inside ordinary web requests.
+- Configurable file and request limits.
+- Safe concurrent request creation.
+- Efficient file downloads.
+- Observable application errors.
+
+Define actual performance targets during implementation and load testing.
+
+Test:
+- Concurrent customer submissions.
+- Concurrent file uploads.
+- Large request lists.
+- Multiple operators updating requests.
+- Simultaneous quotation acceptance attempts.
+- Background notification spikes.
+
+Do not advertise unlimited volume or guaranteed processing speeds without measured capacity.
+
+# 28. Accessibility & Usability
+
+The customer journey must be usable by non-technical business users.
+
+Requirements:
+- Clear labels.
+- Helpful validation messages.
+- Keyboard navigation.
+- Visible focus states.
+- Accessible form controls.
+- Appropriate contrast.
+- Screen-reader-friendly status messages.
+- Mobile-friendly layout.
+- Clear upload feedback.
+- No unnecessary technical terminology.
+- No confusing status names.
+
+Errors must explain how customers can recover.
+
+Avoid displaying raw backend errors, stack traces or internal technical messages.
+
+# 29. Observability & Operational Monitoring
+
+Capture:
+- Request submission failures.
+- File upload failures.
+- File scanning failures.
+- Notification delivery failures.
+- Quotation creation errors.
+- State transition failures.
+- Permission denials.
+- Background job failures.
+- Storage errors.
+
+Use structured logs with correlation IDs.
+
+Never log passwords, access tokens, sensitive document contents or unnecessary personal data.
+
+Provide an internal method to investigate failed jobs and safely retry eligible operations.
+
+# 30. Backup, Recovery & Data Retention
+
+Establish:
+- Database backups.
+- File-storage backup strategy.
+- Recovery procedures.
+- Retention periods.
+- Customer deletion request handling.
+- Expired file cleanup.
+- Audit retention.
+- Integration credential revocation.
+
+Backups must be protected with appropriate access controls.
+
+Deleting a customer request must not accidentally leave publicly accessible files or active integration credentials.
+
+Define retention periods before production launch and disclose relevant terms to customers.
+
+# 31. Acceptance Criteria
+
+The request and quotation journey is ready for production only when:
+
+1. Customers can submit all three supported service types.
+2. Customers can select templates where available.
+3. Customers can create custom requests.
+4. Invoice reconciliation can be selected as a paid add-on.
+5. Source integrations can be requested without promising unsupported connectivity.
+6. Customers can upload supported files securely.
+7. Invalid and malicious files are rejected safely.
+8. Requests cannot be accidentally duplicated.
+9. Operators can review and manage requests.
+10. Clarification rounds work correctly.
+11. Operators can create and revise quotations.
+12. Customers can accept or decline valid quotations.
+13. Expired and superseded quotations cannot be accepted.
+14. Scope changes require explicit approval.
+15. Customers can track request progress.
+16. Deliverables are securely accessible.
+17. Correction requests are recorded and managed.
+18. Customer data is isolated.
+19. Audit history is available for critical operations.
+20. Notifications are reliable and retryable.
+21. Critical end-to-end tests pass.
+22. Backup and recovery procedures are documented and tested.
+23. No unresolved critical or high-severity security issues remain.
+24. The experience works on supported mobile and desktop browsers.
+
+# 32. Recommended Implementation Phases
+
+## Phase A — Core Foundation
+
+- Authentication.
+- User roles.
+- Customer profiles.
+- Service catalogue.
+- Template catalogue.
+- Request database.
+- Request submission.
+- File upload.
+- Basic operator workspace.
+
+## Phase B — Review & Quotation
+
+- Internal request assessment.
+- Clarification workflow.
+- Quotation builder.
+- Quote versioning.
+- Customer approval and rejection.
+- Scope-change management.
+
+## Phase C — Delivery & Customer Workspace
+
+- Request status tracking.
+- Customer workspace.
+- Deliverable management.
+- Secure downloads.
+- Correction requests.
+- Notification system.
+
+## Phase D — Production Hardening
+
+- Security testing.
+- File security.
+- Concurrency testing.
+- Error handling.
+- Audit logging.
+- Backup and recovery.
+- Performance testing.
+- Accessibility.
+- Complete Playwright E2E coverage.
+
+## Phase E — Pilot Readiness
+
+- Internal test accounts.
+- Sample customer requests.
+- Test quotations.
+- Sample deliverables.
+- Operational runbook.
+- Customer support process.
+- Feedback collection.
+- Production monitoring.
+
+Only after this foundation is stable should additional integrations or more advanced automation be introduced.
+
+# 33. Final Product Principles
+
+The following principles must guide every implementation decision:
+
+**1. Simplicity for customers**
+
+Customers describe business problems, not technical specifications.
+
+**2. Operational control for Workora**
+
+Workora must be able to assess, quote, approve and deliver work without losing control over scope.
+
+**3. No hidden charges**
+
+Every paid add-on and material scope change must be transparent.
+
+**4. No unrealistic promises**
+
+Capacity, feasibility and delivery commitments must be assessed.
+
+**5. Security by design**
+
+Customer data must remain private and accessible only to authorised parties.
+
+**6. Quality before delivery**
+
+Every deliverable must pass appropriate quality checks.
+
+**7. Reusable foundations**
+
+All three launch services should reuse common request, file, validation, quotation, delivery and notification infrastructure.
+
+**8. Sustainable complexity**
+
+Build only the capabilities necessary to operate the initial services reliably.
+
+**9. Human accountability**
+
+AI may assist the team, but humans remain responsible for commercial commitments, feasibility and delivery quality.
+
+**10. Customer trust**
+
+Every important action, approval, scope change and delivery must be traceable.
+
+---
+
+# 34. Definition of Done
+
+The Customer Request & Quotation Journey is complete when a real customer can:
+
+- Discover a Workora service.
+- Select a ready-made template or request custom work.
+- Describe their requirement.
+- Submit files securely.
+- Select optional add-ons.
+- Receive clarification when required.
+- Receive and understand a quotation.
+- Approve the exact quotation.
+- Track the work.
+- Receive and download completed deliverables.
+- Request an eligible correction.
+- View their request history.
+
+And when Workora can:
+
+- Receive and assess the request.
+- Control access to customer information.
+- Manage the complete quotation lifecycle.
+- Prevent unapproved scope changes.
+- Execute the agreed work.
+- Perform quality checks.
+- Deliver securely.
+- Investigate failures.
+- Maintain complete operational records.
+
+**Final objective:** Workora must operate as a reliable managed business services company, not merely a website that collects customer enquiries.
+
+**END OF DOCUMENT**

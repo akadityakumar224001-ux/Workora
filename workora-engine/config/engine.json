@@ -1,0 +1,18 @@
+{
+  "config_version": "1.0.0",
+  "environment": "local",
+  "workspace_dir": "./workspace",
+  "pipeline_version": "0.1.0",
+  "logging": {
+    "level": "INFO",
+    "format": "json",
+    "component": "workora-engine"
+  },
+  "retry": {
+    "max_retries": 3,
+    "base_delay_seconds": 1.0,
+    "max_delay_seconds": 30.0,
+    "jitter_ratio": 0.2,
+    "retry_window_seconds": 300.0
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "depth": "SAMPLE",
+  "sample_row_limit": 10000,
+  "max_distinct_tracked": 50000,
+  "max_columns": 500,
+  "max_sample_values": 5,
+  "max_common_values": 5,
+  "expose_sample_values": false,
+  "redact_sample_patterns": true,
+  "min_evidence_rows": 5,
+  "max_profiling_seconds": 300,
+  "schema_version": "1.0.0"
+}

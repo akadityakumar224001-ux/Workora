@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0.0",
+  "auto_approve_exact": true,
+  "auto_approve_normalised": true,
+  "auto_approve_configured_alias": true,
+  "review_token_similarity_threshold": 0.5,
+  "min_semantic_similarity_threshold": 0.6,
+  "allow_auto_approve_with_type_mismatch": false,
+  "canonical_fields": [
+    {
+      "name": "customer_id",
+      "expected_type": "IDENTIFIER",
+      "required": true,
+      "aliases": ["cust_id", "client_code", "account_id"],
+      "forbidden_conflicts": ["customer_name", "client_name"],
+      "description": "Unique customer identifier (preserve leading zeros)."
+    },
+    {
+      "name": "customer_name",
+      "expected_type": "TEXT",
+      "required": true,
+      "aliases": ["client", "account_holder", "client_name"],
+      "forbidden_conflicts": ["customer_id", "client_code"],
+      "description": "Legal or trading name of the customer."
+    },
+    {
+      "name": "invoice_date",
+      "expected_type": "DATE",
+      "required": true,
+      "aliases": ["inv_date", "invoice_dt", "bill_date"],
+      "forbidden_conflicts": ["payment_date", "due_date"],
+      "description": "Date the invoice was issued."
+    },
+    {
+      "name": "net_amount",
+      "expected_type": "DECIMAL",
+      "required": true,
+      "aliases": ["net_value", "total_net"],
+      "forbidden_conflicts": ["gross_amount", "tax_amount"],
+      "description": "Net invoice amount before tax."
+    }
+  ],
+  "manual_overrides": {}
+}

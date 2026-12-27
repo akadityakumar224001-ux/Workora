@@ -1,0 +1,35 @@
+{
+  "pipeline_name": "data_processing_pipeline",
+  "pipeline_version": "0.8.0",
+  "config_version": "1.0.0",
+  "enabled_stages": {
+    "DEDUPLICATION_RECONCILIATION": true
+  },
+  "retry": {
+    "max_retries": 2,
+    "base_delay_seconds": 0.25,
+    "max_delay_seconds": 5.0,
+    "jitter_ratio": 0.2,
+    "retry_window_seconds": 30.0
+  },
+  "resources": {
+    "max_file_size_bytes": 104857600,
+    "max_total_input_bytes": 524288000,
+    "max_file_count": 50,
+    "max_execution_duration_seconds": 1800,
+    "max_memory_bytes": null,
+    "max_concurrent_jobs": 2,
+    "max_concurrent_stages": 1,
+    "max_temp_storage_bytes": 1073741824,
+    "max_intermediate_bytes": 536870912,
+    "max_retry_attempts": 2
+  },
+  "reexecution_policy": "REJECT_DUPLICATE",
+  "reject_on_any_input_rejection": false,
+  "halt_on_mapping_review": false,
+  "halt_on_critical_quality": true,
+  "require_checkpoint_verification": true,
+  "retain_intermediate_on_success": false,
+  "retain_intermediate_on_failure": true,
+  "abandonment_ttl_seconds": 86400
+}

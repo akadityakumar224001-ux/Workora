@@ -1,0 +1,2435 @@
+
+
+# WORKORA-TECH-001
+## Technical Architecture & System Design
+
+**Product:** Workora  
+**Tagline:** We handle the work behind your business.  
+**Document type:** Technical Architecture & System Design  
+**Version:** 1.0  
+**Status:** Proposed architecture baseline  
+**Scope:** Initial launch — three core services  
+**Audience:** Product owner, engineering, AI coding assistants, future developers and technical reviewers
+
+---
+
+# 1. Executive Summary
+
+## 1.1 Purpose
+
+This document defines the technical architecture required to build Workora as a managed business-services platform.
+
+Workora allows customers to describe a business problem, submit relevant information or files, receive a reviewed quotation, approve the proposed work and receive completed business deliverables.
+
+Customers should not need to understand the technical implementation.
+
+Workora is responsible for selecting and operating the appropriate processing methods, validating results, managing exceptions and delivering the agreed outcome.
+
+The architecture must support two connected but distinct systems:
+
+1. **Workora Platform:** Customer-facing and internal operational application for requests, quotations, approvals, execution tracking and delivery.
+2. **Workora Processing System:** Reusable processing capabilities and service-specific engines that perform the actual business work.
+
+Both systems must work together while maintaining clear separation of responsibilities.
+
+## 1.2 Initial service scope
+
+Only the following services are included in the initial launch:
+
+| Service | Internal service code |
+|---|---|
+| Data Processing & Consolidation | DATA_PROCESSING |
+| PDF & Invoice Extraction | DOCUMENT_EXTRACTION |
+| Reports & Business Intelligence | REPORTING_BI |
+
+Business Workflow Automation is explicitly excluded from the initial implementation.
+
+## 1.3 Architecture principles
+
+The system must follow these principles:
+
+1. Customer outcome first.
+2. Simple customer experience, sophisticated internal processing.
+3. Human approval for commercial and operational commitments.
+4. Secure handling of customer data.
+5. Modular service engines with reusable processing capabilities.
+6. Reliable, repeatable and auditable processing.
+7. Explicit handling of uncertain and incomplete data.
+8. No unnecessary infrastructure.
+9. Measurable performance rather than unverified claims.
+10. Build for a small team and manageable operating costs.
+
+## 1.4 Initial technical stack
+
+The existing repository is understood to use:
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 16 App Router |
+| UI | React 19 |
+| Language | TypeScript 5.8, strict mode |
+| Styling | Existing global CSS and design tokens |
+| Browser testing | Playwright |
+| Package manager | npm |
+| Initial backend | Next.js server-side application |
+| Processing engines | Python |
+| Primary database | PostgreSQL |
+| File storage | Private object storage |
+| Background execution | Database-backed job queue initially |
+| Email | Transactional email provider |
+| Deployment | Managed hosting suitable for Next.js and Python workers |
+
+**Important:** The exact hosting provider, PostgreSQL provider, object storage provider and email provider must be selected and validated before implementation. This document defines the required capabilities, not an unverified vendor commitment.
+
+---
+
+# 2. System Architecture
+
+## 2.1 High-level architecture
+
+Workora should initially use a modular monolithic platform with separately deployable Python processing workers where necessary.
+
+This avoids the complexity of distributed microservices while keeping processing engines isolated from the customer-facing application.
+
+```text
+                    CUSTOMER
+                       |
+                       v
+              WORKORA WEBSITE
+              Next.js / React
+                       |
+                       v
+             APPLICATION BACKEND
+              Next.js Server
+                       |
+          +------------+-------------+
+          |            |             |
+          v            v             v
+       CUSTOMER      REQUEST       QUOTATION
+       ACCOUNTS      MANAGEMENT    MANAGEMENT
+          |            |             |
+          +------------+-------------+
+                       |
+                       v
+                POSTGRESQL
+                       |
+             +---------+---------+
+             |                   |
+             v                   v
+        PRIVATE FILES       BACKGROUND JOBS
+        OBJECT STORAGE      JOB MANAGEMENT
+                                 |
+                                 v
+                         PROCESSING WORKERS
+                                 |
+                +----------------+----------------+
+                |                |                |
+                v                v                v
+           DATA ENGINE     DOCUMENT ENGINE    BI ENGINE
+                |                |                |
+                +----------------+----------------+
+                                 |
+                                 v
+                       SHARED PROCESSING
+                          CAPABILITIES
+                                 |
+                                 v
+                       VALIDATION & QA
+                                 |
+                                 v
+                        OUTPUT GENERATION
+                                 |
+                                 v
+                         PRIVATE STORAGE
+                                 |
+                                 v
+                       CUSTOMER DELIVERY
+```
+
+## 2.2 Main architectural components
+
+### A. Public website
+
+Responsibilities:
+
+- Homepage.
+- Service catalogue.
+- Individual service pages.
+- Reports and BI template catalogue.
+- How it works.
+- About and contact information.
+- Customer registration and login entry points.
+- Request initiation.
+
+The public website must not contain privileged business logic or direct database access.
+
+### B. Customer application
+
+Responsibilities:
+
+- Customer registration and login.
+- Customer profile.
+- Request creation.
+- File submission.
+- Request status.
+- Clarification responses.
+- Quotation review.
+- Quote approval or rejection.
+- Delivery access.
+- Revision requests.
+- Historical requests and deliverables.
+
+### C. Internal operations application
+
+Responsibilities:
+
+- Incoming request review.
+- Customer information and submitted files.
+- Clarification management.
+- Feasibility assessment.
+- Quotation creation.
+- Work assignment.
+- Execution monitoring.
+- Quality review.
+- Delivery approval.
+- Revision handling.
+- Operational reporting.
+
+This is a restricted internal workspace, not a public customer feature.
+
+### D. Application backend
+
+Responsibilities:
+
+- Authentication and authorization.
+- Business rules.
+- Request and quotation lifecycle.
+- File metadata and access control.
+- Job creation.
+- Notifications.
+- Audit logging.
+- API endpoints.
+- Integration between platform and processing workers.
+
+### E. Processing workers
+
+Responsibilities:
+
+- Execute approved processing jobs.
+- Retrieve authorised input files.
+- Run the relevant service engine.
+- Validate outputs.
+- Generate deliverables.
+- Store processing logs and results.
+- Report job status to the platform.
+
+Workers must not independently approve quotations, alter commercial scope or communicate unapproved delivery commitments.
+
+---
+
+# 3. Application Architecture
+
+## 3.1 Modular monolith
+
+The initial platform should use a modular monolith.
+
+This means one main application with clearly separated modules, rather than many independently deployed services.
+
+Benefits:
+
+- Simpler development.
+- Easier debugging.
+- Lower infrastructure costs.
+- Fewer deployment dependencies.
+- Easier transaction management.
+- Suitable for a small engineering team.
+
+Modules should have defined boundaries so they can be separated later if actual workload justifies it.
+
+## 3.2 Recommended application modules
+
+```text
+src/
+  app/
+    (public)/
+    (auth)/
+    (customer)/
+    (operations)/
+    api/
+
+  modules/
+    auth/
+    customers/
+    requests/
+    services/
+    quotations/
+    files/
+    execution/
+    delivery/
+    notifications/
+    audit/
+    templates/
+
+  lib/
+    database/
+    security/
+    storage/
+    validation/
+    errors/
+    logging/
+    configuration/
+
+  components/
+    ui/
+    layout/
+    forms/
+    feedback/
+
+  types/
+  tests/
+```
+
+The actual folder structure should be reconciled with the existing repository before files are moved or replaced.
+
+### Module ownership
+
+| Module | Owns |
+|---|---|
+| Auth | Identity, sessions and permissions |
+| Customers | Customer profiles and organisations |
+| Services | Service definitions and configuration |
+| Requests | Request lifecycle and customer inputs |
+| Quotations | Pricing, versions and approvals |
+| Files | Upload metadata and secure access |
+| Execution | Work assignment and job lifecycle |
+| Delivery | Output files, revisions and closure |
+| Notifications | Transactional communication |
+| Audit | Immutable activity history |
+| Templates | BI template definitions and configuration |
+
+Modules should not directly modify another module's database records without going through its defined service or application interface.
+
+## 3.3 Business logic boundaries
+
+Business logic must live in server-side modules, not in React components.
+
+React components handle presentation and user interaction.
+
+Server-side services handle:
+
+- Validation.
+- Permissions.
+- State transitions.
+- Pricing calculations.
+- File authorisation.
+- Job creation.
+- Database transactions.
+
+Never trust customer-submitted values merely because they came from a validated frontend form.
+
+---
+
+# 4. Processing System Architecture
+
+## 4.1 Separate processing system
+
+The processing system is the core delivery capability of Workora.
+
+It should be implemented as a Python-based processing layer with shared components and three service-specific engines.
+
+The initial design should support:
+
+- Reusable processing functions.
+- Controlled execution.
+- Input validation.
+- Configurable processing rules.
+- Output validation.
+- Exception reports.
+- Reproducible execution.
+- Structured logs.
+- Versioned engine configurations.
+
+## 4.2 Recommended Python structure
+
+```text
+processing/
+  common/
+    ingestion/
+    file_detection/
+    validation/
+    standardisation/
+    transformations/
+    reconciliation/
+    deduplication/
+    exception_handling/
+    output_generation/
+    logging/
+    security/
+    metrics/
+
+  engines/
+    data_processing/
+      readers/
+      schema_mapping/
+      consolidation/
+      transformation/
+      quality_checks/
+      reconciliation/
+      reporting/
+
+    document_extraction/
+      document_detection/
+      pdf_processing/
+      image_processing/
+      ocr/
+      field_extraction/
+      table_extraction/
+      invoice_validation/
+      duplicate_detection/
+      exception_review/
+
+    reporting_bi/
+      data_sources/
+      data_preparation/
+      calculations/
+      metrics/
+      aggregation/
+      dashboard_generation/
+      report_generation/
+      templates/
+
+  worker/
+    job_runner/
+    job_dispatcher/
+    status_reporting/
+
+  tests/
+```
+
+This is a logical structure. The actual implementation may use fewer files initially, but responsibilities must remain separated.
+
+## 4.3 Shared processing capabilities
+
+All three engines should reuse the following capabilities:
+
+| Capability | Purpose |
+|---|---|
+| File ingestion | Read supported input files |
+| File detection | Identify file type and structure |
+| Standardisation | Normalise formats and values |
+| Validation | Verify required fields and business rules |
+| Deduplication | Identify repeated or conflicting records |
+| Reconciliation | Compare records across sources |
+| Exception handling | Capture incomplete or suspicious results |
+| Logging | Record processing activity |
+| Output generation | Produce requested deliverables |
+| QA summary | Report processing quality and limitations |
+
+Shared capabilities must not force all services into the same processing logic.
+
+For example, invoice validation and spreadsheet reconciliation can reuse common reporting and exception mechanisms, but their actual business rules remain service-specific.
+
+---
+
+# 5. Service Engine Specifications
+
+## 5.1 Data Processing & Consolidation
+
+**Service code:** DATA_PROCESSING
+
+### Purpose
+
+Handle complex business datasets from multiple files and sources, producing standardised, consolidated and validated outputs.
+
+### Supported input formats
+
+Initial support should prioritise:
+
+- XLSX
+- XLS, where library compatibility permits
+- CSV
+- TSV
+- JSON
+
+Additional formats such as XML and database extracts can be introduced after the initial engine is validated.
+
+### Processing pipeline
+
+```text
+INPUT FILES
+    |
+    v
+FILE DISCOVERY
+    |
+    v
+FILE VALIDATION
+    |
+    v
+DATA PROFILING
+    |
+    v
+SCHEMA MAPPING
+    |
+    v
+STANDARDISATION
+    |
+    v
+CONSOLIDATION
+    |
+    v
+TRANSFORMATION
+    |
+    v
+QUALITY CHECKS
+    |
+    v
+RECONCILIATION
+    |
+    v
+EXCEPTION REPORT
+    |
+    v
+OUTPUT GENERATION
+```
+
+### Required capabilities
+
+1. Multi-file ingestion.
+2. Multi-sheet processing.
+3. Column mapping.
+4. Schema standardisation.
+5. Date and number normalisation.
+6. Data type conversion.
+7. Duplicate identification.
+8. Missing-value detection.
+9. Conflicting-record detection.
+10. Business-rule validation.
+11. Data reconciliation.
+12. Exception reporting.
+13. Repeatable processing configurations.
+
+### Large dataset handling
+
+The architecture must not assume every file can fit into memory.
+
+Use:
+
+- Chunk-based CSV processing.
+- Streaming readers where supported.
+- Database staging for suitable workloads.
+- Columnar processing where appropriate.
+- Temporary working storage.
+- Configurable batch sizes.
+- Memory and execution limits.
+
+A million records should be treated as a benchmark target, not an unconditional service guarantee.
+
+Performance must be measured against representative datasets, formats, transformations and available infrastructure.
+
+### Edge cases
+
+- Missing columns.
+- Unexpected additional columns.
+- Different column names representing the same field.
+- Duplicate headers.
+- Multiple sheets with different structures.
+- Empty sheets.
+- Corrupt workbooks.
+- Invalid encodings.
+- Mixed date formats.
+- Invalid numeric values.
+- Negative values where not expected.
+- Conflicting identifiers.
+- Duplicate records with different values.
+- Inconsistent source totals.
+- Files with no usable records.
+- Late-arriving data.
+- Partial uploads.
+- Files changing during upload.
+- Very large worksheets.
+- Unsupported formulas.
+- Formula values not recalculated by the source application.
+
+### Output
+
+Depending on the approved scope:
+
+- Consolidated XLSX.
+- Consolidated CSV.
+- Standardised dataset.
+- Data quality report.
+- Reconciliation report.
+- Exception report.
+- Processing summary.
+- Documented transformation rules.
+
+---
+
+## 5.2 PDF & Invoice Extraction
+
+**Service code:** DOCUMENT_EXTRACTION
+
+### Purpose
+
+Extract structured business information from PDF and image-based documents, validate the extracted values and deliver usable outputs.
+
+### Initial input formats
+
+- PDF
+- JPG
+- JPEG
+- PNG
+- TIFF
+
+### Processing pipeline
+
+```text
+DOCUMENT UPLOAD
+      |
+      v
+FILE VALIDATION
+      |
+      v
+DOCUMENT CLASSIFICATION
+      |
+      v
+PAGE / IMAGE PROCESSING
+      |
+      v
+OCR / TEXT EXTRACTION
+      |
+      v
+FIELD & TABLE EXTRACTION
+      |
+      v
+STRUCTURED DATA MAPPING
+      |
+      v
+BUSINESS VALIDATION
+      |
+      v
+CONFIDENCE / EXCEPTION CHECK
+      |
+      v
+DUPLICATE DETECTION
+      |
+      v
+QUALITY REVIEW
+      |
+      v
+EXCEL / CSV OUTPUT
+```
+
+### Extractable invoice fields
+
+Subject to document layout and quality:
+
+- Invoice number.
+- Invoice date.
+- Due date.
+- Vendor name.
+- Vendor address.
+- Vendor tax identifier.
+- Customer name.
+- Customer address.
+- Purchase order reference.
+- Currency.
+- Subtotal.
+- Tax amount.
+- Total amount.
+- Line item descriptions.
+- Quantities.
+- Unit prices.
+- Discounts.
+- Tax rates.
+
+### Advanced handling
+
+The engine should be designed to handle:
+
+- Multiple vendor layouts.
+- Multi-page invoices.
+- Tables split across pages.
+- Multiple invoices in one PDF.
+- Scanned PDFs.
+- Rotated images.
+- Low-quality scans.
+- Regional date formats.
+- Multiple currencies.
+- Credit and debit notes.
+- Amended invoices.
+- Duplicate invoices.
+- Missing fields.
+- Conflicting totals.
+- Uncertain OCR output.
+
+Handwriting and unusual document structures should be treated as assessment-dependent capabilities.
+
+### Validation rules
+
+Examples:
+
+- Invoice total versus subtotal plus tax.
+- Line-item totals versus invoice subtotal.
+- Mandatory field checks.
+- Date validity.
+- Currency consistency.
+- Duplicate invoice detection.
+- Vendor identification consistency.
+- Missing invoice number detection.
+
+A validation failure must not be silently corrected.
+
+The system should preserve the extracted value, identify the failed rule and create an exception.
+
+### Confidence and review
+
+OCR confidence is not equivalent to business correctness.
+
+The engine should record:
+
+- Extracted value.
+- Source document.
+- Page number.
+- Field name.
+- Extraction method.
+- Confidence score, where available.
+- Validation result.
+- Review status.
+
+Low-confidence or contradictory results should be flagged for human review.
+
+### Optional paid reconciliation add-on
+
+This must be a separately quoted scope.
+
+Supported reconciliation types may include:
+
+1. Invoice versus Purchase Order.
+2. Invoice versus Goods Receipt.
+3. Invoice versus Payment Records.
+4. Vendor Statement Reconciliation.
+
+Duplicate detection within submitted invoices remains part of the base extraction service.
+
+Matching invoices against external business records is not included in the base extraction price.
+
+### Initial delivery outputs
+
+- Structured Excel.
+- CSV export.
+- Extraction summary.
+- Validation report.
+- Exception report.
+- Source-to-output reference information.
+
+---
+
+## 5.3 Reports & Business Intelligence
+
+**Service code:** REPORTING_BI
+
+### Purpose
+
+Transform customer data into validated reports, management information and business dashboards.
+
+### Supported input sources
+
+Initial:
+
+- Excel.
+- CSV.
+- Supported structured file exports.
+
+Later, based on demand and feasibility:
+
+- Database extracts.
+- Approved database connections.
+- Selected business application integrations.
+
+### Processing pipeline
+
+```text
+DATA SOURCES
+     |
+     v
+DATA INGESTION
+     |
+     v
+DATA PROFILING
+     |
+     v
+DATA PREPARATION
+     |
+     v
+RELATIONSHIP / JOIN LOGIC
+     |
+     v
+BUSINESS CALCULATIONS
+     |
+     v
+KPI VALIDATION
+     |
+     v
+AGGREGATION
+     |
+     v
+REPORT / DASHBOARD GENERATION
+     |
+     v
+QUALITY REVIEW
+     |
+     v
+CUSTOMER DELIVERY
+```
+
+### Required capabilities
+
+- Multi-source reporting.
+- Data preparation.
+- Complex calculations.
+- KPI definitions.
+- Aggregation.
+- Segmentation.
+- Period comparisons.
+- Historical reporting.
+- Reconciliation.
+- Data quality checks.
+- Recurring report generation.
+- Dashboard generation.
+- Management-ready summaries.
+
+### Template catalogue
+
+The platform should support configurable BI templates.
+
+Initial templates:
+
+1. Executive & Management Dashboard.
+2. Sales & Revenue Dashboard.
+3. Finance & Profitability Dashboard.
+4. HR & Workforce Analytics.
+5. Customer & CRM Analytics.
+6. Inventory & Supply Chain Dashboard.
+7. Operations & Productivity Dashboard.
+8. Data Quality & Reconciliation Report.
+
+Templates are starting points, not empty downloads.
+
+Workora must map customer data, configure calculations, validate the results and deliver a working report.
+
+### Template configuration model
+
+Each template should have:
+
+- Template identifier.
+- Name and description.
+- Service category.
+- Version.
+- Required input fields.
+- Optional input fields.
+- Data mapping definitions.
+- KPI definitions.
+- Calculation rules.
+- Visual configuration.
+- Output format.
+- Validation rules.
+- Known limitations.
+
+A template version used for a job must be recorded so future changes do not alter historical results.
+
+### Edge cases
+
+- Different source schemas.
+- Missing historical periods.
+- Inconsistent business definitions.
+- Conflicting totals.
+- Duplicate transactions.
+- Currency conversion.
+- Time-zone differences.
+- Date boundary issues.
+- Partial reporting periods.
+- Changing KPI definitions.
+- Late-arriving records.
+- Different data granularity.
+- Historical backfills.
+- Invalid relationships.
+- Incomplete dimensions.
+- Performance and refresh constraints.
+
+### Outputs
+
+- Excel reports.
+- CSV reports.
+- PDF summaries.
+- Interactive dashboards where agreed.
+- Power BI or Tableau deliverables where appropriate and technically feasible.
+- KPI definitions.
+- Calculation documentation.
+- Data quality and reconciliation reports.
+
+The selected BI delivery technology must be confirmed during implementation planning. Do not promise a particular platform until licensing, deployment and customer access requirements are understood.
+
+---
+
+# 6. Customer Request & Quotation Architecture
+
+This section implements the requirements defined in WORKORA-PRD-001.
+
+## 6.1 Request lifecycle
+
+The request lifecycle must use controlled state transitions.
+
+Recommended states:
+
+```text
+DRAFT
+  |
+  v
+SUBMITTED
+  |
+  v
+UNDER_REVIEW
+  |
+  +------> CLARIFICATION_REQUIRED
+  |                 |
+  |                 v
+  |          CUSTOMER_RESPONDED
+  |                 |
+  +-----------------+
+  |
+  v
+FEASIBILITY_REVIEW
+  |
+  +------> DECLINED
+  |
+  v
+QUOTE_PREPARATION
+  |
+  v
+QUOTE_SENT
+  |
+  +------> QUOTE_DECLINED
+  |
+  +------> QUOTE_EXPIRED
+  |
+  v
+QUOTE_ACCEPTED
+  |
+  v
+READY_FOR_EXECUTION
+  |
+  v
+IN_PROGRESS
+  |
+  v
+QUALITY_REVIEW
+  |
+  +------> REVISION_REQUIRED
+  |                 |
+  |                 v
+  |             IN_PROGRESS
+  |
+  v
+READY_FOR_DELIVERY
+  |
+  v
+DELIVERED
+  |
+  v
+CLOSED
+```
+
+A request may also be cancelled under controlled conditions.
+
+The system must not allow arbitrary status changes from the frontend.
+
+## 6.2 State transition enforcement
+
+Every transition must be validated on the server.
+
+For example:
+
+- A customer cannot mark a request as approved.
+- An operator cannot mark an expired quotation as accepted.
+- A quotation cannot be accepted after being superseded.
+- A job cannot start without an approved quotation and confirmed scope.
+- A delivered request cannot silently return to execution.
+- A closed request cannot be modified without an authorised reopening process.
+
+All transitions must be recorded in the audit log.
+
+## 6.3 Quotation lifecycle
+
+Quotations must support:
+
+- Draft.
+- Internal review.
+- Sent to customer.
+- Accepted.
+- Declined.
+- Expired.
+- Superseded.
+
+Every revision creates a new version.
+
+The system must preserve earlier versions.
+
+Only the latest valid quotation can be accepted.
+
+Pricing calculations must use decimal-safe arithmetic, not floating-point arithmetic.
+
+A quotation should include:
+
+- Request reference.
+- Service.
+- Scope.
+- Deliverables.
+- Input assumptions.
+- Processing volume.
+- Optional add-ons.
+- Exclusions.
+- Price.
+- Taxes, where applicable.
+- Estimated delivery window.
+- Required customer inputs.
+- Validity date.
+- Revision number.
+- Terms and conditions.
+
+Human approval is mandatory before sending a quotation.
+
+---
+
+# 7. Database Architecture
+
+## 7.1 Database choice
+
+Use PostgreSQL as the primary relational database.
+
+The database stores structured business records and metadata.
+
+It should not store large customer documents as binary database records.
+
+Customer files belong in private object storage.
+
+## 7.2 Core database entities
+
+| Entity | Purpose |
+|---|---|
+| users | User identities |
+| organisations | Customer organisations |
+| organisation_members | Organisation membership |
+| customer_profiles | Customer-specific details |
+| service_catalogue | Available services |
+| service_templates | Configurable service templates |
+| requests | Customer requests |
+| request_details | Service-specific request information |
+| request_events | Request history |
+| request_clarifications | Questions and responses |
+| file_objects | Uploaded file metadata |
+| file_access_events | File access audit |
+| quotations | Quotation versions |
+| quotation_items | Pricing components |
+| quotation_events | Quotation history |
+| work_assignments | Internal ownership |
+| processing_jobs | Processing job records |
+| processing_attempts | Execution attempts |
+| processing_artifacts | Generated files and outputs |
+| validation_results | Validation summaries |
+| exceptions | Processing exceptions |
+| deliveries | Customer delivery records |
+| revision_requests | Customer correction requests |
+| notifications | Notification history |
+| audit_logs | Security and business audit |
+| template_versions | Versioned BI template definitions |
+
+## 7.3 Entity relationships
+
+```text
+ORGANISATION
+    |
+    +---- ORGANISATION_MEMBERS ---- USER
+    |
+    +---- CUSTOMER_PROFILE
+    |
+    +---- REQUEST
+              |
+              +---- REQUEST_DETAILS
+              |
+              +---- REQUEST_EVENTS
+              |
+              +---- REQUEST_CLARIFICATIONS
+              |
+              +---- FILE_OBJECTS
+              |
+              +---- QUOTATIONS
+              |         |
+              |         +---- QUOTATION_ITEMS
+              |
+              +---- WORK_ASSIGNMENTS
+              |
+              +---- PROCESSING_JOBS
+              |         |
+              |         +---- PROCESSING_ATTEMPTS
+              |         |
+              |         +---- PROCESSING_ARTIFACTS
+              |         |
+              |         +---- VALIDATION_RESULTS
+              |         |
+              |         +---- EXCEPTIONS
+              |
+              +---- DELIVERIES
+              |
+              +---- REVISION_REQUESTS
+```
+
+## 7.4 Important database rules
+
+1. Use UUID primary keys for externally exposed records.
+2. Store monetary values using NUMERIC/DECIMAL.
+3. Store timestamps in UTC.
+4. Keep customer organisation ownership explicit.
+5. Use foreign keys.
+6. Apply appropriate uniqueness constraints.
+7. Index commonly queried fields.
+8. Use transactions for critical multi-record operations.
+9. Avoid deleting important business history.
+10. Use explicit retention and deletion workflows for customer files.
+11. Record quotation and template versions.
+12. Use soft deletion only where justified; do not use it as a substitute for a retention policy.
+
+## 7.5 Tenant isolation
+
+Even if Workora begins with a small number of customers, organisation-level data isolation must be part of the initial design.
+
+Every customer-owned record must be associated with an organisation or a clearly defined ownership context.
+
+Every customer query must verify organisation access.
+
+Do not rely solely on frontend filtering.
+
+Consider PostgreSQL row-level security as an additional protection after the initial access model is implemented and tested.
+
+Cross-organisation access must be explicitly denied by default.
+
+---
+
+# 8. File Storage & Upload Architecture
+
+## 8.1 Storage separation
+
+Use private object storage for customer files.
+
+Store file metadata in PostgreSQL.
+
+Example:
+
+```text
+private-storage/
+  customer-inputs/
+    organisation-id/
+      request-id/
+        source-files/
+
+  processing-work/
+    job-id/
+      temporary/
+
+  customer-outputs/
+    organisation-id/
+      request-id/
+        deliverables/
+```
+
+The actual storage provider may use a different physical key structure.
+
+Never expose internal storage paths to customers.
+
+## 8.2 Upload workflow
+
+1. Customer selects files.
+2. Frontend requests an upload authorisation.
+3. Backend checks customer identity and request permissions.
+4. Backend creates a pending file record.
+5. Backend issues a short-lived upload authorisation.
+6. File uploads to private storage.
+7. Backend verifies uploaded object metadata.
+8. File is quarantined pending security checks.
+9. Malware scanning and file validation run.
+10. File is marked accepted or rejected.
+11. Customer receives an appropriate result.
+12. Accepted files become available for authorised assessment and processing.
+
+## 8.3 File security requirements
+
+- Private storage by default.
+- No public bucket access.
+- Short-lived signed URLs.
+- Server-side authorisation.
+- File size limits.
+- Allowed-format validation.
+- Actual file-signature checks.
+- Malware scanning.
+- Safe filename handling.
+- Storage quotas.
+- Upload expiration.
+- Download audit logs.
+- Retention policies.
+- Deletion workflows.
+
+Do not trust extensions or browser-provided MIME types.
+
+A file called `invoice.pdf` may not actually contain a PDF.
+
+## 8.4 File processing safety
+
+Uploaded files are untrusted inputs.
+
+Workers must:
+
+- Run with restricted permissions.
+- Avoid executing uploaded content.
+- Use isolated temporary directories.
+- Enforce CPU, memory and execution limits.
+- Avoid arbitrary network access.
+- Reject unsupported or malformed content.
+- Clean up temporary files.
+- Avoid logging sensitive document contents.
+
+Macro-enabled spreadsheets, embedded objects and external links must not be executed automatically.
+
+## 8.5 File lifecycle
+
+Recommended states:
+
+```text
+PENDING_UPLOAD
+      |
+      v
+UPLOADED
+      |
+      v
+QUARANTINED
+      |
+      +----> REJECTED
+      |
+      v
+SCANNING
+      |
+      v
+VALIDATED
+      |
+      v
+AVAILABLE_FOR_PROCESSING
+      |
+      v
+PROCESSING_COMPLETE
+      |
+      v
+RETAINED_UNDER_POLICY
+      |
+      v
+DELETED
+```
+
+A failed security scan must prevent processing.
+
+---
+
+# 9. Background Jobs & Processing Orchestration
+
+## 9.1 Why background execution is required
+
+Large file processing, OCR, consolidation and report generation may take longer than a normal web request.
+
+These operations must not run inside ordinary customer-facing HTTP requests.
+
+The application should create a processing job and return control to the customer interface.
+
+## 9.2 Initial job architecture
+
+Use PostgreSQL-backed job management initially.
+
+A database-backed queue is appropriate for a modest initial workload and avoids introducing a separate queue infrastructure prematurely.
+
+The implementation must support:
+
+- Job creation.
+- Job claiming.
+- Worker ownership.
+- Execution status.
+- Heartbeats.
+- Retry scheduling.
+- Timeout detection.
+- Cancellation requests.
+- Failure reporting.
+- Duplicate execution prevention.
+
+A separate queue product can be introduced later if measured throughput or contention justifies it.
+
+## 9.3 Job lifecycle
+
+```text
+CREATED
+   |
+   v
+QUEUED
+   |
+   v
+CLAIMED
+   |
+   v
+RUNNING
+   |
+   +----> RETRY_WAIT
+   |          |
+   |          v
+   |       QUEUED
+   |
+   +----> FAILED
+   |
+   +----> CANCELLED
+   |
+   v
+VALIDATING_OUTPUT
+   |
+   +----> QUALITY_REVIEW_REQUIRED
+   |
+   v
+COMPLETED
+```
+
+A job marked `COMPLETED` must mean the processing execution and required automated validation have completed. It does not automatically mean customer delivery is approved.
+
+## 9.4 Job record
+
+Each job should capture:
+
+- Job ID.
+- Request ID.
+- Organisation ID.
+- Service code.
+- Engine name.
+- Engine version.
+- Configuration version.
+- Input file references.
+- Job parameters.
+- Current status.
+- Priority.
+- Attempt count.
+- Created timestamp.
+- Started timestamp.
+- Completed timestamp.
+- Execution duration.
+- Error category.
+- Sanitised error message.
+- Worker identifier.
+- Output references.
+- Validation summary.
+
+Sensitive file contents and credentials must not be stored in job logs.
+
+## 9.5 Retry strategy
+
+Retry only transient failures.
+
+Examples:
+
+| Failure | Retry? |
+|---|---|
+| Temporary storage outage | Yes |
+| Database connection interruption | Yes |
+| Temporary provider timeout | Yes |
+| Invalid input file | No |
+| Unsupported file format | No |
+| Missing required field | No |
+| Business validation failure | No automatic retry |
+| Worker crash | Yes, subject to safe recovery |
+| Unknown failure | Limited retry, then review |
+
+Use bounded exponential backoff with jitter.
+
+A job must not retry indefinitely.
+
+## 9.6 Idempotency
+
+A retry must not create duplicate customer deliverables or duplicate business actions.
+
+Use a stable job execution key based on the approved job identity and execution version.
+
+Output generation should be versioned.
+
+A repeated execution should either:
+
+- Reuse a confirmed completed result where appropriate; or
+- Create a distinct execution attempt with explicit versioning.
+
+Never silently overwrite an earlier customer-approved output.
+
+## 9.7 Worker isolation
+
+Each processing job should execute with:
+
+- Restricted filesystem access.
+- Restricted network access.
+- Configurable memory limits.
+- Configurable CPU limits.
+- Execution time limits.
+- Temporary working directories.
+- No direct customer-facing credentials.
+- Only the specific file access required for that job.
+
+For initial deployment, a dedicated Python worker process or service is sufficient. More advanced sandboxing can be introduced based on the risk profile and hosting environment.
+
+---
+
+# 10. Internal Quality Assurance Architecture
+
+Quality assurance is a core part of Workora's value proposition.
+
+A processing job must not be considered ready for delivery merely because a Python script completed without an error.
+
+## 10.1 QA stages
+
+1. Input verification.
+2. Processing completeness.
+3. Business-rule validation.
+4. Output structure validation.
+5. Record-count reconciliation where applicable.
+6. Total and summary verification where applicable.
+7. Exception review.
+8. Final deliverable inspection.
+
+## 10.2 Validation result categories
+
+| Category | Meaning |
+|---|---|
+| PASS | Validation succeeded |
+| WARNING | Result requires attention but may be usable |
+| FAIL | A required validation did not pass |
+| REVIEW_REQUIRED | Human assessment is required |
+| NOT_APPLICABLE | Rule does not apply |
+
+## 10.3 QA record
+
+Each validation result should record:
+
+- Rule identifier.
+- Rule version.
+- Input reference.
+- Output reference.
+- Result.
+- Expected value, if applicable.
+- Actual value, if applicable.
+- Difference, if applicable.
+- Severity.
+- Explanation.
+- Review status.
+
+## 10.4 Human review requirements
+
+Human review is required where:
+
+- Extraction confidence is insufficient.
+- Source records conflict.
+- Critical totals do not reconcile.
+- Customer instructions are ambiguous.
+- Output validation fails.
+- Processing behaviour differs from approved scope.
+- An exception could materially change the deliverable.
+
+AI-generated suggestions may assist the reviewer but cannot independently approve critical exceptions or customer-facing commercial commitments.
+
+---
+
+# 11. API Architecture
+
+## 11.1 API conventions
+
+- Use versioned API routes.
+- Validate all request bodies server-side.
+- Return consistent response structures.
+- Use appropriate HTTP status codes.
+- Apply authentication and organisation authorisation.
+- Rate-limit sensitive operations.
+- Use idempotency keys for critical submissions.
+- Avoid exposing internal error traces.
+
+Recommended initial route prefix:
+
+`/api/v1/`
+
+## 11.2 Customer APIs
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/services` | List available services |
+| GET | `/api/v1/services/:code` | Service details |
+| GET | `/api/v1/templates` | List BI templates |
+| GET | `/api/v1/templates/:id` | Template details |
+| POST | `/api/v1/requests` | Create request |
+| GET | `/api/v1/requests` | List customer requests |
+| GET | `/api/v1/requests/:id` | Request details |
+| PATCH | `/api/v1/requests/:id` | Update permitted draft fields |
+| POST | `/api/v1/requests/:id/submit` | Submit request |
+| POST | `/api/v1/requests/:id/clarifications` | Respond to clarification |
+| POST | `/api/v1/requests/:id/files` | Initiate file upload |
+| GET | `/api/v1/requests/:id/quotes` | List quotation versions |
+| POST | `/api/v1/quotes/:id/accept` | Accept valid quotation |
+| POST | `/api/v1/quotes/:id/decline` | Decline quotation |
+| GET | `/api/v1/requests/:id/status` | Current execution status |
+| GET | `/api/v1/requests/:id/deliveries` | List deliveries |
+| POST | `/api/v1/deliveries/:id/revisions` | Request revision |
+
+## 11.3 Internal APIs
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/operations/requests` | Internal request queue |
+| GET | `/api/v1/operations/requests/:id` | Review request |
+| POST | `/api/v1/operations/requests/:id/clarifications` | Ask customer question |
+| POST | `/api/v1/operations/requests/:id/feasibility` | Record feasibility decision |
+| POST | `/api/v1/operations/requests/:id/quotes` | Create quotation |
+| POST | `/api/v1/operations/quotes/:id/approve` | Approve quotation |
+| POST | `/api/v1/operations/assignments` | Assign work |
+| POST | `/api/v1/operations/jobs` | Create processing job |
+| GET | `/api/v1/operations/jobs/:id` | Inspect job |
+| POST | `/api/v1/operations/jobs/:id/cancel` | Request cancellation |
+| POST | `/api/v1/operations/deliveries/:id/approve` | Approve delivery |
+
+These are logical endpoint recommendations. Exact route grouping and payload schemas should be finalised during API implementation.
+
+## 11.4 Worker communication
+
+Workers must not have unrestricted access to customer-facing application APIs.
+
+Provide narrowly scoped worker interfaces for:
+
+- Claiming jobs.
+- Retrieving authorised job instructions.
+- Obtaining temporary input access.
+- Reporting progress.
+- Uploading output artifacts.
+- Submitting validation results.
+- Completing or failing jobs.
+
+Worker authentication must use dedicated service credentials or another secure machine identity mechanism.
+
+## 11.5 API response structure
+
+Use a consistent response shape.
+
+Example:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "example-uuid",
+    "status": "submitted"
+  },
+  "error": null,
+  "requestId": "example-request-id"
+}
+```
+
+Error example:
+
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Please review the highlighted fields."
+  },
+  "requestId": "example-request-id"
+}
+```
+
+Never expose stack traces, secrets, SQL statements or internal storage credentials.
+
+---
+
+# 12. Authentication & Role-Based Access Control
+
+## 12.1 Roles
+
+Initial roles:
+
+1. CUSTOMER_OWNER
+2. CUSTOMER_MEMBER
+3. OPERATIONS
+4. ADMINISTRATOR
+5. PROCESSING_WORKER
+
+A processing worker is a machine identity, not a normal interactive user.
+
+## 12.2 Permission model
+
+| Capability | Customer Owner | Customer Member | Operations | Administrator |
+|---|---:|---:|---:|---:|
+| View own organisation | Yes | Yes | Assigned/authorised | Yes |
+| Create requests | Yes | Yes | Internal where authorised | Yes |
+| Submit requests | Yes | Yes | Controlled | Yes |
+| View quotations | Yes | Yes | Yes | Yes |
+| Accept quotations | Yes | Configurable | No | No by default |
+| Create quotations | No | No | Yes | Yes |
+| Approve quotations internally | No | No | Authorised approver | Yes |
+| Execute jobs | No | No | Controlled | Controlled |
+| Approve delivery | No | No | Yes | Yes |
+| Manage members | Yes | No | No | Yes |
+| Access audit logs | Own permitted activity | Limited | Authorised | Yes |
+
+The final permission model must be explicit and enforced on the server.
+
+## 12.3 Authentication requirements
+
+- Secure password-based or supported managed authentication.
+- Email verification.
+- Password reset.
+- Session expiry.
+- Secure session cookies.
+- CSRF protections where applicable.
+- Login rate limiting.
+- Account lockout or progressive throttling.
+- Optional multi-factor authentication.
+- Stronger authentication for privileged internal accounts.
+
+Avoid building a custom authentication system unless a clear requirement makes it necessary.
+
+## 12.4 Organisation isolation
+
+A user may only access records belonging to organisations where they have valid membership and appropriate permissions.
+
+Test for:
+
+- Guessing another organisation's request ID.
+- Accessing another customer's file.
+- Accessing another customer's quotation.
+- Modifying another customer's request.
+- Accessing another customer's delivery.
+- Reusing expired signed URLs.
+
+Every case must fail safely.
+
+---
+
+# 13. Notifications
+
+## 13.1 Notification events
+
+Initial transactional emails:
+
+- Account verification.
+- Password reset.
+- Request submitted.
+- Clarification required.
+- Customer clarification received.
+- Quotation issued.
+- Quotation expiring.
+- Quotation accepted.
+- Work started.
+- Delivery ready.
+- Revision received.
+- Request closed.
+
+## 13.2 Notification architecture
+
+Business events should generate notification records.
+
+An asynchronous notification worker should send email messages.
+
+A notification failure must not reverse a successfully submitted customer request or completed processing job.
+
+## 13.3 Reliability
+
+- Store notification status.
+- Track provider message identifiers where available.
+- Retry temporary failures.
+- Avoid duplicate emails.
+- Use templates.
+- Record delivery failures.
+- Avoid sending confidential file contents in email.
+- Include authenticated links to the platform.
+
+Email is a notification channel, not the system of record.
+
+The platform remains the authoritative source for request and quotation status.
+
+---
+
+# 14. Security & Privacy Architecture
+
+Security must be designed into the first implementation, not added after launch.
+
+## 14.1 Data classification
+
+Classify information into:
+
+| Category | Examples |
+|---|---|
+| Public | Website and service descriptions |
+| Internal | Operating procedures and internal notes |
+| Customer confidential | Submitted business files and deliverables |
+| Restricted | Credentials, access tokens, security configuration |
+
+## 14.2 Required controls
+
+- TLS for data in transit.
+- Encryption at rest through the selected providers.
+- Private storage.
+- Least-privilege permissions.
+- Secure secret management.
+- Input validation.
+- Output validation.
+- Rate limiting.
+- Audit logging.
+- Malware scanning.
+- Secure session management.
+- Access revocation.
+- Backup protection.
+- Retention and deletion controls.
+
+## 14.3 AI use
+
+AI may be used selectively for:
+
+- Summarising customer requirements.
+- Suggesting clarification questions.
+- Assisting document classification.
+- Suggesting extraction mappings.
+- Drafting processing configurations.
+- Explaining exceptions.
+- Helping prepare internal QA summaries.
+
+AI must not independently:
+
+- Accept quotations.
+- Set commercial prices.
+- Commit delivery dates.
+- Change approved scope.
+- Approve critical reconciliations.
+- Declare uncertain extracted values correct.
+- Access customer data outside the authorised job scope.
+
+All AI-assisted processing must be subject to appropriate validation.
+
+## 14.4 Customer data protection
+
+- Obtain explicit permission for data processing.
+- Use only data required for the approved scope.
+- Do not use customer files to train models by default.
+- Avoid sending confidential data to external AI providers unless explicitly authorised and covered by the applicable provider terms and customer agreement.
+- Record relevant data-processing activities.
+- Provide a documented deletion and retention policy.
+- Support customer requests to disconnect authorised integrations when introduced.
+
+## 14.5 Integration scope
+
+Initial launch should not depend on Gmail, Outlook or Slack integrations.
+
+The first release should prioritise customer uploads and approved file-based handoffs.
+
+Later integrations must support:
+
+- Explicit customer authorisation.
+- Least-privilege permissions.
+- Secure token storage.
+- Token revocation.
+- Access audit.
+- Disconnect functionality.
+- Clear scope of retrieved data.
+
+---
+
+# 15. Error Handling & Operational Reliability
+
+## 15.1 Error categories
+
+Use standard internal categories:
+
+- AUTHENTICATION_ERROR
+- AUTHORIZATION_ERROR
+- VALIDATION_ERROR
+- FILE_UPLOAD_ERROR
+- FILE_SECURITY_ERROR
+- UNSUPPORTED_FORMAT
+- PROCESSING_ERROR
+- BUSINESS_RULE_FAILURE
+- STORAGE_ERROR
+- DATABASE_ERROR
+- EXTERNAL_PROVIDER_ERROR
+- TIMEOUT_ERROR
+- CONFIGURATION_ERROR
+- UNKNOWN_ERROR
+
+## 15.2 Failure behaviour
+
+The platform must distinguish between:
+
+1. Customer input problems.
+2. Temporary infrastructure problems.
+3. Processing failures.
+4. Business-rule exceptions.
+5. Human-review requirements.
+
+These must not all be presented as generic processing failures.
+
+## 15.3 Recovery requirements
+
+- Preserve original uploaded files until retention policy permits deletion.
+- Preserve execution metadata.
+- Record failed attempts.
+- Prevent duplicate output publication.
+- Allow authorised retry.
+- Allow cancellation where safe.
+- Record the person who initiated recovery.
+- Notify the appropriate internal operator.
+
+A failed job must never silently appear successful.
+
+---
+
+# 16. Audit & Observability
+
+## 16.1 Audit events
+
+Capture important actions:
+
+- User registration.
+- Login and security events.
+- Organisation membership changes.
+- Request submission.
+- File upload and download.
+- Clarification activity.
+- Feasibility decision.
+- Quotation creation and approval.
+- Quote acceptance.
+- Job creation and execution.
+- Job retry and cancellation.
+- QA decisions.
+- Delivery approval.
+- Delivery download.
+- Revision request.
+- Administrative changes.
+- Data deletion.
+
+## 16.2 Audit record
+
+Each record should include:
+
+- Event ID.
+- Actor type.
+- Actor ID, where applicable.
+- Organisation ID.
+- Action.
+- Target type.
+- Target ID.
+- Timestamp.
+- Outcome.
+- Correlation/request ID.
+- Relevant metadata.
+
+Avoid recording secrets, passwords, authentication tokens or unnecessary personal information.
+
+Audit history should be append-only at the application level.
+
+## 16.3 Operational monitoring
+
+Monitor:
+
+- Application errors.
+- API latency.
+- Database health.
+- Worker availability.
+- Queue depth.
+- Job execution duration.
+- Job failure rate.
+- Retry frequency.
+- File upload failures.
+- Storage usage.
+- Email delivery failures.
+- Processing memory usage.
+- Disk usage.
+- Unusual access patterns.
+
+Use structured logs and correlation IDs to connect a customer request to its quotation, processing job and delivery.
+
+---
+
+# 17. Deployment & Environment Architecture
+
+## 17.1 Environments
+
+Maintain separate environments:
+
+1. Local development.
+2. Test/staging.
+3. Production.
+
+Do not use production customer data for routine development or testing.
+
+## 17.2 Configuration
+
+Use environment variables and a secure secret manager.
+
+Example configuration categories:
+
+```text
+APP_ENV
+APP_URL
+DATABASE_URL
+AUTH_SECRET
+OBJECT_STORAGE_ENDPOINT
+OBJECT_STORAGE_BUCKET
+OBJECT_STORAGE_ACCESS_KEY
+OBJECT_STORAGE_SECRET_KEY
+EMAIL_PROVIDER_KEY
+WORKER_AUTH_SECRET
+LOG_LEVEL
+FILE_UPLOAD_LIMIT
+JOB_TIMEOUT
+```
+
+These are configuration names, not actual credentials.
+
+Secrets must never be committed to Git.
+
+Use a committed `.env.example` containing placeholders only.
+
+## 17.3 Deployment requirements
+
+- Reproducible builds.
+- Dependency lockfiles.
+- Database migrations.
+- Health checks.
+- Secure configuration.
+- Automated tests.
+- Deployment rollback procedure.
+- Error monitoring.
+- Backup verification.
+- Worker deployment independent of frontend availability.
+
+## 17.4 CI/CD
+
+A production deployment should require:
+
+1. Dependency installation.
+2. Type checking.
+3. Linting.
+4. Unit tests.
+5. Integration tests.
+6. Build validation.
+7. Relevant end-to-end tests.
+8. Security checks.
+9. Migration review.
+10. Deployment approval.
+
+Database migrations must be reviewed for backward compatibility and data-loss risks.
+
+Do not automatically run destructive migrations against production.
+
+---
+
+# 18. Backup & Disaster Recovery
+
+## 18.1 Database
+
+Use automated PostgreSQL backups.
+
+The selected provider should support a suitable recovery mechanism, ideally point-in-time recovery.
+
+## 18.2 Object storage
+
+Use storage redundancy and backup/versioning capabilities appropriate to the provider and customer retention requirements.
+
+Do not assume database backups include uploaded files.
+
+## 18.3 Recovery testing
+
+A backup is not proven until it has been restored successfully.
+
+Test:
+
+- Database restoration.
+- File recovery.
+- Application recovery.
+- Worker recovery.
+- Configuration recovery.
+- Access control after recovery.
+
+Define realistic recovery time and recovery point objectives after selecting infrastructure.
+
+Do not publish recovery guarantees before validating them.
+
+---
+
+# 19. Performance & Scalability
+
+## 19.1 Initial priorities
+
+The initial system should prioritise:
+
+- Responsive customer experience.
+- Reliable uploads.
+- Predictable processing.
+- Secure storage.
+- Correct results.
+- Observable failures.
+
+It should not optimise for hypothetical millions of customers.
+
+## 19.2 Large-file processing
+
+- Stream large inputs where possible.
+- Process in chunks.
+- Avoid loading large datasets into application memory.
+- Use worker-level resource limits.
+- Separate temporary and permanent storage.
+- Clean up temporary files.
+- Record processing metrics.
+- Test representative workloads.
+
+## 19.3 Future scaling options
+
+Only introduce additional infrastructure when supported by measured demand.
+
+Potential future improvements:
+
+- Dedicated queue service.
+- Multiple worker pools.
+- Separate processing services.
+- Database read replicas.
+- Distributed job scheduling.
+- More advanced sandboxing.
+- Dedicated analytics storage.
+
+These are future options, not V1 requirements.
+
+---
+
+# 20. Testing Architecture
+
+Testing must cover both the customer platform and the actual processing engines.
+
+## 20.1 Frontend tests
+
+- Navigation.
+- Responsive layout.
+- Service selection.
+- Request wizard.
+- Conditional form fields.
+- File upload feedback.
+- Customer dashboard.
+- Quote review.
+- Delivery access.
+- Error states.
+- Accessibility.
+
+## 20.2 Backend tests
+
+- Authentication.
+- Authorisation.
+- Organisation isolation.
+- Request creation.
+- State transitions.
+- Quotation versioning.
+- Quote acceptance.
+- Idempotency.
+- File permissions.
+- Job creation.
+- Notification behaviour.
+- Audit events.
+
+## 20.3 Processing engine tests
+
+### Data Processing
+
+- Multiple files.
+- Different schemas.
+- Missing columns.
+- Duplicate records.
+- Conflicting records.
+- Invalid dates.
+- Large CSV files.
+- Multiple worksheets.
+- Encoding issues.
+- Incorrect data types.
+- Reconciliation failures.
+- Partial input sets.
+
+### Document Extraction
+
+- Text PDFs.
+- Scanned PDFs.
+- Rotated scans.
+- Multi-page invoices.
+- Multi-invoice PDFs.
+- Poor-quality images.
+- Different vendor formats.
+- Missing fields.
+- Incorrect totals.
+- Duplicate invoices.
+- Credit notes.
+- Unsupported documents.
+
+### Reports & BI
+
+- Multiple sources.
+- Different schemas.
+- Missing reporting periods.
+- Invalid joins.
+- Duplicate transactions.
+- KPI calculations.
+- Currency handling.
+- Historical backfills.
+- Partial periods.
+- Template configuration.
+- Output reconciliation.
+
+## 20.4 Security tests
+
+- Cross-organisation data access.
+- Unauthorised file access.
+- Expired signed URLs.
+- Invalid session handling.
+- Privilege escalation.
+- Malicious uploads.
+- File-type spoofing.
+- Oversized uploads.
+- API rate limiting.
+- CSRF protection where applicable.
+- Secret leakage.
+- SQL injection.
+- XSS.
+- Path traversal.
+- Worker access restrictions.
+
+## 20.5 End-to-end tests
+
+At minimum, automate these scenarios:
+
+1. Guest browses a service and starts a request.
+2. Customer registers and submits a request.
+3. Customer uploads valid files.
+4. Invalid file is rejected.
+5. Operator requests clarification.
+6. Customer responds.
+7. Operator completes feasibility review.
+8. Operator creates a quotation.
+9. Internal approver approves quotation.
+10. Customer accepts quotation.
+11. Processing job is created.
+12. Worker completes processing.
+13. QA identifies an exception.
+14. Operator reviews and resolves the exception.
+15. Deliverables are approved.
+16. Customer downloads deliverables.
+17. Customer requests a revision.
+18. Operator completes and delivers the revision.
+19. Expired quotation acceptance is rejected.
+20. Customer cannot access another organisation's records.
+
+## 20.6 Load and performance tests
+
+Test realistic workloads rather than arbitrary headline numbers.
+
+Initial benchmark categories:
+
+- Normal customer browsing.
+- Concurrent request submissions.
+- Concurrent file uploads.
+- Large file uploads.
+- Large dataset processing.
+- Batch invoice processing.
+- Dashboard/report generation.
+- Worker restart during execution.
+- Database interruption.
+- Storage interruption.
+
+Record baseline performance before setting customer-facing service limits.
+
+---
+
+# 21. Architecture Decisions
+
+The following decisions form the proposed V1 baseline.
+
+| ID | Decision | Reason |
+|---|---|---|
+| ADR-001 | Modular monolith for platform | Simpler operations and development |
+| ADR-002 | PostgreSQL for business records | Reliable relational data model |
+| ADR-003 | Private object storage | Separate large-file storage from database |
+| ADR-004 | Python processing engines | Strong data and document processing ecosystem |
+| ADR-005 | Database-backed jobs initially | Avoid premature queue infrastructure |
+| ADR-006 | Three independent service engines | Clear service boundaries |
+| ADR-007 | Shared processing capabilities | Reuse validation, ingestion and output handling |
+| ADR-008 | Human commercial approval | Prevent unapproved commitments |
+| ADR-009 | Human review for critical exceptions | Protect output quality |
+| ADR-010 | File uploads first | Reduce initial integration complexity |
+| ADR-011 | Versioned quotations | Preserve commercial history |
+| ADR-012 | Organisation-level data isolation | Protect customer confidentiality |
+| ADR-013 | Asynchronous notifications | Avoid blocking core transactions |
+| ADR-014 | No mandatory external automation platform | Keep customer setup simple |
+
+Any significant deviation should be recorded with its reason and impact.
+
+---
+
+# 22. Implementation Roadmap
+
+Implementation should be sequential, with working increments rather than a large one-time build.
+
+## Phase 1 — Repository and foundation assessment
+
+Deliverables:
+
+- Review existing Next.js repository.
+- Confirm current application structure.
+- Confirm runtime and deployment constraints.
+- Confirm database and storage providers.
+- Define environment configuration.
+- Establish development and staging environments.
+- Set up CI checks.
+- Create initial database migration strategy.
+
+**Exit criteria:** The project builds successfully and has a repeatable development environment.
+
+## Phase 2 — Platform foundation
+
+Deliverables:
+
+- Authentication.
+- Customer organisations.
+- Membership and permissions.
+- Customer profile.
+- Internal roles.
+- Database schema.
+- Audit foundation.
+- Error handling.
+- Basic monitoring.
+
+**Exit criteria:** Customer and internal users can securely access only their permitted areas.
+
+## Phase 3 — Public product experience
+
+Deliverables:
+
+- Homepage.
+- Service catalogue.
+- Three service pages.
+- BI template catalogue.
+- Service-specific request wizard.
+- Responsive layouts.
+- Customer registration entry point.
+
+**Exit criteria:** A customer can discover a service and start a valid request.
+
+## Phase 4 — Request and quotation engine
+
+Deliverables:
+
+- Request submission.
+- File upload workflow.
+- Internal review workspace.
+- Clarification workflow.
+- Feasibility assessment.
+- Quotation creation.
+- Quote versioning.
+- Customer quote acceptance.
+- Notification events.
+
+**Exit criteria:** A request can move from submission through approved quotation without manual database changes.
+
+## Phase 5 — Execution and delivery platform
+
+Deliverables:
+
+- Work assignment.
+- Processing job management.
+- Worker communication.
+- Job status tracking.
+- Validation records.
+- Internal QA review.
+- Delivery management.
+- Revision workflow.
+- Secure downloads.
+
+**Exit criteria:** An approved request can be processed, reviewed and delivered through the platform.
+
+## Phase 6 — Data Processing engine
+
+Deliverables:
+
+- File readers.
+- Schema mapping.
+- Standardisation.
+- Consolidation.
+- Transformation.
+- Reconciliation.
+- Quality checks.
+- Exception reporting.
+- Output generation.
+
+**Exit criteria:** Representative complex datasets can be processed and validated with documented limitations.
+
+## Phase 7 — Document Extraction engine
+
+Deliverables:
+
+- PDF and image ingestion.
+- OCR integration.
+- Invoice field extraction.
+- Table extraction.
+- Validation.
+- Duplicate detection.
+- Exception handling.
+- Excel/CSV generation.
+
+**Exit criteria:** Representative invoice batches can be extracted, checked and reviewed with traceable exceptions.
+
+## Phase 8 — Reports & BI engine
+
+Deliverables:
+
+- Data preparation.
+- KPI calculation framework.
+- Template configuration.
+- Dashboard/report generation.
+- Validation.
+- Historical comparisons.
+- Export and delivery.
+
+**Exit criteria:** At least the first selected templates work against representative customer data and pass validation.
+
+## Phase 9 — Pilot readiness
+
+Deliverables:
+
+- Full end-to-end testing.
+- Security testing.
+- Upload and worker failure testing.
+- Backup and restore testing.
+- Performance benchmarks.
+- Customer-facing terms and privacy documentation.
+- Internal operating procedures.
+- Pilot onboarding.
+
+**Exit criteria:** The first customers can complete the agreed service journey with controlled operational support.
+
+---
+
+# 23. Production Readiness Criteria
+
+A feature is not production-ready merely because its interface works.
+
+A feature can be marked ready only when:
+
+- Requirements are implemented.
+- Server-side validation exists.
+- Permissions are enforced.
+- Failure states are handled.
+- Relevant audit events are recorded.
+- Tests pass.
+- Sensitive data is protected.
+- Monitoring exists where appropriate.
+- Documentation is updated.
+- Operational recovery is understood.
+
+For processing engines, additionally require:
+
+- Representative test datasets.
+- Correctness tests.
+- Edge-case tests.
+- Output validation.
+- Performance benchmarks.
+- Exception handling.
+- Reproducible execution.
+- Documented limitations.
+
+A production launch requires successful pilot validation, not just completion of this document.
+
+---
+
+# 24. Non-Goals for V1
+
+To protect the initial scope, the following are excluded:
+
+- Business Workflow Automation.
+- Full ERP or CRM functionality.
+- Payroll or payment execution.
+- Autonomous financial decisions.
+- Customer-configured automation builders.
+- Mandatory n8n or other external workflow tools.
+- Large enterprise integration programmes.
+- Real-time enterprise data streaming.
+- Complex multi-region infrastructure.
+- Kubernetes.
+- Microservices.
+- Custom AI model training.
+- Unrestricted autonomous AI agents.
+- Customer-facing script or code editors.
+
+These may be reconsidered only after the first three services are operational and customer demand justifies expansion.
+
+---
+
+# 25. Final Architecture Summary
+
+Workora V1 consists of:
+
+**One customer platform**
+
+A professional website and application through which customers submit work, review quotations and receive deliverables.
+
+**One internal operations workspace**
+
+A controlled environment for request assessment, quotation approval, execution oversight, quality review and delivery.
+
+**Three service engines**
+
+1. Data Processing & Consolidation.
+2. PDF & Invoice Extraction.
+3. Reports & Business Intelligence.
+
+**One shared processing foundation**
+
+Reusable ingestion, standardisation, validation, exception handling, logging, QA and output generation.
+
+**One secure data foundation**
+
+PostgreSQL for business records and private object storage for customer files and deliverables.
+
+**One controlled execution model**
+
+Background workers execute approved jobs, while human operators remain responsible for commercial commitments and critical quality decisions.
+
+The central architectural principle is:
+
+> Workora should make complex business work feel simple to the customer, while keeping the underlying processing reliable, secure, traceable and manageable.
+
+---
+
+# 26. Immediate Engineering Actions
+
+Before writing substantial application code, complete these tasks in order:
+
+1. Inspect the existing repository and preserve its working structure.
+2. Confirm the current Next.js application builds.
+3. Identify the existing design system and reusable components.
+4. Select the initial PostgreSQL and private storage providers.
+5. Define the database schema and migrations.
+6. Establish authentication and organisation isolation.
+7. Build the request and quotation lifecycle.
+8. Implement secure file uploads.
+9. Implement job management and worker communication.
+10. Build the first processing engine: Data Processing & Consolidation.
+
+**Recommended first engineering milestone:** A customer can submit a data-processing request, upload authorised sample files, receive a quotation, approve the work, and see a controlled execution status.
+
+Do not begin by building all three processing engines simultaneously. Establish the platform foundation and prove the complete delivery journey with the first service, then reuse the architecture for the other two.
+
+**Document status:** Proposed V1 technical baseline. Implementation decisions must be reconciled against the actual repository, hosting capabilities, security requirements and pilot workload before deployment.
+

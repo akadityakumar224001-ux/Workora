@@ -1,0 +1,925 @@
+# WORKORA-ENGINE-001
+## Core Engine Architecture & Reliability Specification
+
+**Product:** Workora  
+**Document type:** Technical Architecture & Engineering Specification  
+**Version:** 1.0  
+**Status:** Approved architecture baseline  
+**Initial implementation:** Local Python execution  
+**Target deployment:** Cloud-ready, platform-independent processing service
+
+---
+
+# 1. Engineering objective
+
+Build a modular, reliable and extensible business-processing engine capable of accepting business files, understanding their structures, executing deterministic processing operations, validating results, managing exceptions and producing verified deliverables.
+
+The engine must be suitable for:
+
+1. Data Processing & Consolidation.
+2. PDF & Invoice Extraction.
+3. Reports & Business Intelligence.
+
+The first implementation will focus on the shared core framework and Data Processing & Consolidation.
+
+The engine must be capable of operating independently of the Workora website and must not require customers to install Python, configure processing libraries or manage technical workflows.
+
+# 2. Core architectural principles
+
+The system must follow these principles:
+
+- Modular: service engines must remain independently maintainable.
+- Reusable: common capabilities must not be duplicated.
+- Deterministic: identical inputs and configurations should produce equivalent results.
+- Fault-tolerant: individual failures must not silently corrupt an entire job.
+- Observable: every processing stage must be traceable.
+- Recoverable: interrupted jobs must be safely resumable where supported.
+- Secure: untrusted input files must never be treated as trusted code.
+- Auditable: processing decisions and material transformations must be recorded.
+- Testable: every critical component must have automated tests.
+- Cloud-ready: local execution must not create architectural dependencies that prevent later cloud deployment.
+- Resource-aware: file sizes, memory, CPU, processing time and concurrency must be controlled.
+
+Do not introduce distributed infrastructure unless measured requirements justify it.
+
+# 3. High-level architecture
+
+The architecture consists of six layers.
+
+## Layer A — Interface and execution
+
+Responsibilities:
+- Local command-line interface.
+- Python API for programmatic execution.
+- Structured job submission.
+- Configuration loading.
+- Job identification.
+- Execution status reporting.
+
+Later, the Workora platform will submit jobs through a controlled API or worker interface.
+
+The engine must not depend on frontend-specific logic.
+
+## Layer B — Shared core
+
+Reusable capabilities:
+
+1. File ingestion.
+2. File type identification.
+3. File validation.
+4. Schema inspection.
+5. Data standardisation.
+6. Processing orchestration.
+7. Validation framework.
+8. Exception management.
+9. Output generation.
+10. Audit logging.
+11. Error classification.
+12. Recovery and retry management.
+13. Quality reporting.
+
+## Layer C — Service engines
+
+Separate modules:
+
+**Data Processing Engine**
+- Consolidation.
+- Transformation.
+- Standardisation.
+- Deduplication.
+- Reconciliation.
+- Data quality checks.
+- Exception reporting.
+
+**Document Extraction Engine**
+- PDF and image ingestion.
+- OCR.
+- Document classification.
+- Field extraction.
+- Invoice validation.
+- Confidence and exception management.
+
+**Reporting Engine**
+- Data aggregation.
+- KPI calculation.
+- Metric validation.
+- Reporting templates.
+- Dashboard-ready datasets.
+- Recurring report generation.
+
+Each service must use shared infrastructure without becoming tightly coupled to another service.
+
+## Layer D — Execution infrastructure
+
+Responsibilities:
+- Job lifecycle.
+- Processing stages.
+- Resource management.
+- Checkpoints.
+- Retry policies.
+- Temporary storage.
+- Execution isolation.
+- Cleanup.
+
+## Layer E — Quality and verification
+
+Responsibilities:
+- Input and output reconciliation.
+- Record-count checks.
+- Financial total checks where relevant.
+- Transformation verification.
+- Exception summaries.
+- Output integrity checks.
+- Quality sign-off.
+
+## Layer F — Delivery
+
+Initial outputs:
+- XLSX.
+- CSV.
+- JSON.
+- Processing summary.
+- Exception report.
+- Execution manifest.
+
+Later:
+- PDF reports.
+- Interactive dashboards.
+- Cloud delivery and customer downloads.
+
+# 4. Recommended technology baseline
+
+| Component | Recommended technology |
+|---|---|
+| Language | Python |
+| Type safety | Type hints, Pydantic |
+| Data processing | Pandas, Polars where justified |
+| Excel | openpyxl |
+| CSV | Python standard library / Polars |
+| Columnar storage | Parquet |
+| Structured metadata | SQLite initially |
+| Future shared metadata | PostgreSQL |
+| Configuration | YAML / JSON with schema validation |
+| Testing | pytest |
+| Property testing | Hypothesis |
+| Code quality | Ruff |
+| Static typing | mypy or Pyright |
+| Logging | Python structured logging |
+| CLI | Typer |
+| File hashing | SHA-256 |
+| API integration later | FastAPI |
+| Packaging | pyproject.toml |
+
+Dependencies must be selected and version-pinned deliberately.
+
+Do not install every library at the beginning. Introduce dependencies only when the corresponding module is implemented.
+
+# 5. Proposed project structure
+
+```text
+workora-engine/
+│
+├── pyproject.toml
+├── README.md
+├── .gitignore
+├── .env.example
+│
+├── config/
+│   ├── engine.yaml
+│   ├── limits.yaml
+│   └── logging.yaml
+│
+├── src/
+│   └── workora_engine/
+│       │
+│       ├── core/
+│       │   ├── models.py
+│       │   ├── exceptions.py
+│       │   ├── status.py
+│       │   ├── config.py
+│       │   ├── logging.py
+│       │   ├── security.py
+│       │   └── version.py
+│       │
+│       ├── ingestion/
+│       │   ├── detector.py
+│       │   ├── validators.py
+│       │   ├── readers.py
+│       │   ├── metadata.py
+│       │   └── hashing.py
+│       │
+│       ├── processing/
+│       │   ├── orchestrator.py
+│       │   ├── pipeline.py
+│       │   ├── checkpoints.py
+│       │   ├── execution.py
+│       │   └── resource_manager.py
+│       │
+│       ├── validation/
+│       │   ├── framework.py
+│       │   ├── schema.py
+│       │   ├── records.py
+│       │   ├── reconciliation.py
+│       │   └── quality.py
+│       │
+│       ├── exceptions/
+│       │   ├── manager.py
+│       │   ├── classifier.py
+│       │   └── reports.py
+│       │
+│       ├── delivery/
+│       │   ├── excel.py
+│       │   ├── csv.py
+│       │   ├── parquet.py
+│       │   ├── manifest.py
+│       │   └── integrity.py
+│       │
+│       ├── services/
+│       │   ├── data_processing/
+│       │   │   ├── pipeline.py
+│       │   │   ├── schema_mapping.py
+│       │   │   ├── standardisation.py
+│       │   │   ├── consolidation.py
+│       │   │   ├── deduplication.py
+│       │   │   ├── transformations.py
+│       │   │   └── reconciliation.py
+│       │   │
+│       │   ├── document_extraction/
+│       │   │   └── [future modules]
+│       │   │
+│       │   └── reporting/
+│       │       └── [future modules]
+│       │
+│       ├── storage/
+│       │   ├── interfaces.py
+│       │   ├── local.py
+│       │   └── metadata.py
+│       │
+│       └── cli/
+│           └── main.py
+│
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   ├── regression/
+│   ├── performance/
+│   ├── security/
+│   └── fixtures/
+│
+├── examples/
+│   └── data_processing/
+│
+├── scripts/
+│
+└── docs/
+    ├── architecture.md
+    ├── error-handling.md
+    ├── security.md
+    └── operations.md
+```
+
+This is the target logical structure, not an instruction to create every file immediately. Introduce modules incrementally.
+
+# 6. Job lifecycle management
+
+Every execution must have a unique job ID.
+
+Supported states:
+
+- CREATED
+- VALIDATING_INPUT
+- INPUT_REJECTED
+- READY
+- QUEUED
+- RUNNING
+- PAUSED
+- RETRY_PENDING
+- PARTIALLY_COMPLETED
+- COMPLETED
+- COMPLETED_WITH_WARNINGS
+- FAILED
+- CANCELLED
+- EXPIRED
+
+Every state transition must be controlled and recorded.
+
+A job must include:
+
+- Job ID.
+- Service and pipeline version.
+- Creation and execution timestamps.
+- Input file references and hashes.
+- Configuration version.
+- Processing status.
+- Current stage.
+- Completed stages.
+- Failed stages.
+- Retry count.
+- Execution duration.
+- Resource usage where available.
+- Output references.
+- Quality status.
+- Error summary.
+
+A failed job must never be reported as completed.
+
+# 7. File ingestion and validation
+
+All incoming files are untrusted.
+
+Before processing:
+
+1. Verify the file exists and is accessible.
+2. Enforce configured file-size limits.
+3. Identify file type using content inspection, not just extension.
+4. Reject unsupported or suspicious formats.
+5. Calculate SHA-256.
+6. Check for empty or malformed files.
+7. Validate encoding and structural integrity.
+8. Detect password-protected or unreadable files.
+9. Detect duplicate uploads.
+10. Record metadata.
+
+Security controls:
+
+- Reject path traversal attempts.
+- Never execute uploaded macros or embedded scripts.
+- Never trust filenames.
+- Avoid unsafe deserialisation.
+- Use generated internal filenames.
+- Prevent archive extraction bombs.
+- Enforce limits on decompressed size and archive entries.
+- Keep uploaded data separate from application code.
+- Scan files with an appropriate malware-scanning mechanism before production processing.
+- Use isolated temporary directories with controlled permissions.
+
+For Excel:
+- Detect empty worksheets.
+- Identify hidden sheets where relevant.
+- Handle merged cells deliberately.
+- Detect formula cells and avoid assuming cached formula values are current.
+- Do not execute macros.
+- Record workbook and worksheet metadata.
+
+For CSV:
+- Detect encoding.
+- Handle delimiters and quoting.
+- Identify inconsistent row lengths.
+- Detect malformed records.
+- Handle blank lines and headers.
+- Avoid silently dropping invalid rows.
+
+# 8. Schema discovery and standardisation
+
+The engine must inspect incoming datasets and identify:
+
+- Column names.
+- Data types.
+- Null percentages.
+- Distinct values.
+- Date patterns.
+- Numeric formats.
+- Potential identifier columns.
+- Duplicate columns.
+- Incompatible structures.
+
+Column mapping must support:
+
+- Exact matches.
+- Configured aliases.
+- Explicit customer-approved mappings.
+- Suggested mappings for operator review.
+
+AI-generated mapping suggestions must never silently override approved mappings.
+
+Schema changes must be detected and recorded.
+
+Missing required fields must trigger a validation failure or an explicit exception, depending on the processing configuration.
+
+# 9. Processing framework
+
+Each pipeline must contain explicit stages:
+
+1. Input registration.
+2. File validation.
+3. Schema discovery.
+4. Schema mapping.
+5. Standardisation.
+6. Transformation.
+7. Consolidation.
+8. Deduplication.
+9. Reconciliation.
+10. Output validation.
+11. Report generation.
+12. Delivery preparation.
+
+Each stage must have:
+
+- Defined inputs.
+- Defined outputs.
+- Validation rules.
+- Execution metadata.
+- Error classification.
+- Completion status.
+
+Processing must not rely on implicit state or undocumented assumptions.
+
+# 10. Error and failure management
+
+Errors must be classified rather than handled through broad exception suppression.
+
+## Error categories
+
+**A. Input errors**
+- Unsupported format.
+- Corrupted workbook.
+- Invalid CSV structure.
+- Empty file.
+- Missing required columns.
+- Unreadable document.
+
+**B. Data errors**
+- Invalid dates.
+- Invalid numeric values.
+- Missing mandatory fields.
+- Conflicting records.
+- Invalid identifiers.
+- Unexpected data types.
+
+**C. Processing errors**
+- Transformation failure.
+- Memory exhaustion.
+- Unexpected processing exception.
+- Invalid configuration.
+- Checkpoint failure.
+
+**D. Infrastructure errors**
+- Disk full.
+- Permission denied.
+- Storage unavailable.
+- Database unavailable.
+- Process interruption.
+
+**E. Security errors**
+- Malicious file detected.
+- Invalid file signature.
+- Path traversal attempt.
+- Access violation.
+
+## Error handling rules
+
+- Never silently discard records.
+- Never silently replace invalid values with defaults.
+- Preserve source references for exceptions.
+- Capture the stage and operation where an error occurred.
+- Store a safe, customer-readable explanation separately from technical diagnostics.
+- Do not expose secrets, internal file paths or sensitive stack traces to customers.
+- Use structured logs for debugging.
+- Distinguish warnings from blocking errors.
+- Stop processing when continuing could produce misleading or corrupted results.
+
+## Retry policy
+
+Retries must be selective.
+
+Retry candidates:
+- Temporary storage failures.
+- Transient database failures.
+- Temporary service unavailability.
+- Recoverable infrastructure interruptions.
+
+Do not automatically retry:
+- Invalid input.
+- Unsupported file format.
+- Missing mandatory columns.
+- Invalid configuration.
+- Deterministic transformation errors.
+
+Use bounded exponential backoff with jitter for transient failures.
+
+Set maximum attempts and retry windows in configuration.
+
+Avoid retry storms.
+
+# 11. Checkpointing and recovery
+
+Long-running jobs must support safe recovery where the pipeline permits it.
+
+Requirements:
+
+- Persist stage completion metadata.
+- Record input hashes and configuration versions.
+- Store intermediate results where necessary.
+- Make checkpoint writes atomic.
+- Resume only from verified checkpoints.
+- Revalidate required dependencies before resuming.
+- Never reuse an intermediate result if its source inputs or configuration have changed.
+- Clean up abandoned temporary files.
+- Record recovery events.
+
+If a job cannot be resumed safely, restart it from a known safe stage.
+
+Do not promise automatic recovery for every processing operation. Recovery behaviour must be explicitly implemented and tested for each stage.
+
+# 12. Idempotency and duplicate protection
+
+The engine must prevent accidental duplicate processing.
+
+Use:
+
+- Unique job identifiers.
+- Input fingerprints.
+- Pipeline version.
+- Configuration fingerprint.
+- Explicit execution identifiers.
+- Idempotent stage operations where practical.
+
+Re-running a job must not silently append duplicate outputs or corrupt an existing deliverable.
+
+Each execution must have an immutable execution record.
+
+A deliberate reprocessing request must create a new execution linked to the original job.
+
+# 13. Data quality and verification
+
+The engine must verify the output independently of merely checking whether the code completed.
+
+Required checks:
+
+- Input file count.
+- Input record count.
+- Accepted record count.
+- Rejected record count.
+- Output record count.
+- Duplicate count.
+- Missing-value count.
+- Transformation errors.
+- Reconciliation differences.
+- Output file integrity.
+- Required-field completeness.
+
+For consolidation, record counts must reconcile according to the documented filtering and deduplication rules.
+
+For financial datasets, totals must be calculated using appropriate decimal arithmetic rather than binary floating-point assumptions.
+
+Every material transformation should have a documented rule.
+
+Quality outcomes:
+
+- PASS.
+- PASS_WITH_WARNINGS.
+- REVIEW_REQUIRED.
+- FAIL.
+
+A completed execution is not automatically a quality-approved deliverable.
+
+# 14. Exception management
+
+Exceptions are first-class processing outputs.
+
+Every exception should include:
+
+- Exception ID.
+- Job ID.
+- Source file.
+- Worksheet or record reference, where available.
+- Field or column.
+- Original value, subject to data-access controls.
+- Error category.
+- Description.
+- Severity.
+- Suggested resolution.
+- Resolution status.
+
+Severity levels:
+
+- INFO.
+- WARNING.
+- ERROR.
+- CRITICAL.
+
+The exception report must be usable by a business user, not just a developer.
+
+The engine must support configurable thresholds. For example, a project may require operator review if a certain percentage of records fail validation.
+
+# 15. Resource and performance management
+
+The engine must avoid uncontrolled memory consumption.
+
+Requirements:
+
+- Configurable maximum file size.
+- Configurable maximum number of files.
+- Configurable maximum total input size.
+- Memory-aware processing.
+- Chunked processing for large CSV datasets.
+- Streaming where supported.
+- Temporary storage quotas.
+- Processing time limits.
+- Controlled concurrency.
+- Resource monitoring.
+- Clear failure when capacity limits are exceeded.
+
+Use Polars or other suitable engines when benchmarks demonstrate a benefit.
+
+Excel has practical format and worksheet limits. Large datasets should be delivered through CSV or Parquet when appropriate, rather than forcing everything into Excel.
+
+Performance targets must be established through repeatable benchmarks, not invented before testing.
+
+# 16. Output generation and delivery integrity
+
+Outputs must be generated safely.
+
+Requirements:
+
+- Write to temporary output paths first.
+- Validate the generated files.
+- Reopen and inspect supported output formats.
+- Verify record counts.
+- Verify file hashes.
+- Publish final files atomically where supported.
+- Generate a manifest.
+- Keep failed or incomplete outputs separate from approved deliverables.
+
+The manifest must record:
+
+- Execution ID.
+- Pipeline and configuration versions.
+- Source file hashes.
+- Output filenames and hashes.
+- Processing timestamps.
+- Record counts.
+- Quality status.
+- Warnings and exceptions summary.
+
+A partially written file must never be presented as a completed deliverable.
+
+# 17. Logging and observability
+
+Use structured logging.
+
+Every log event should include relevant identifiers:
+
+- Job ID.
+- Execution ID.
+- Stage.
+- Component.
+- Timestamp.
+- Severity.
+- Error code, if applicable.
+
+Monitor:
+
+- Total jobs.
+- Successful jobs.
+- Failed jobs.
+- Processing duration.
+- Retry counts.
+- Memory consumption.
+- Disk consumption.
+- Exception rates.
+- Output validation failures.
+
+Do not log passwords, access tokens or unnecessary sensitive customer data.
+
+Separate operational logs from customer-facing reports.
+
+# 18. Security and privacy
+
+Security is a core architectural requirement.
+
+Implement:
+
+- Strict file validation.
+- Least-privilege filesystem permissions.
+- Isolated job working directories.
+- Secure temporary storage.
+- Secret management outside source code.
+- Restricted file access.
+- Data retention policies.
+- Secure deletion procedures appropriate to the storage medium.
+- Dependency vulnerability checks.
+- Audit trails for sensitive operations.
+- No arbitrary shell execution from user input.
+- No execution of uploaded code or macros.
+
+For future cloud deployment:
+
+- Private object storage.
+- Short-lived signed downloads.
+- Encryption in transit and at rest.
+- Tenant isolation.
+- Authorisation checks on every file access.
+- Malware scanning.
+- Secure secret storage.
+- Explicit retention and deletion workflows.
+
+AI services must not receive customer data unless the customer has authorised the applicable processing and the provider's privacy terms have been assessed.
+
+# 19. Storage abstraction
+
+Do not couple processing logic directly to a particular storage provider.
+
+Create a storage interface supporting:
+
+- Save input.
+- Retrieve input.
+- Save intermediate output.
+- Retrieve intermediate output.
+- Publish final output.
+- Delete temporary data.
+- Generate secure references.
+
+Initial implementation:
+- Local filesystem.
+- SQLite for job metadata.
+
+Future implementation:
+- Object storage.
+- PostgreSQL.
+- Cloud-managed storage services.
+
+The service engine must not need to know whether a file is stored locally or in the cloud.
+
+# 20. Configuration and pipeline versioning
+
+Configurations must be validated before execution.
+
+Support:
+- File limits.
+- Processing options.
+- Schema mappings.
+- Transformation rules.
+- Deduplication rules.
+- Validation thresholds.
+- Output settings.
+- Resource limits.
+
+Each execution must retain the exact effective configuration and pipeline version used.
+
+Do not silently change historical job configurations.
+
+Invalid configuration must fail before processing begins.
+
+# 21. Testing strategy
+
+The test suite must include:
+
+**Unit tests**
+- Readers.
+- Validators.
+- Schema mapping.
+- Transformations.
+- Deduplication.
+- Reconciliation.
+- Exception classification.
+- Output generation.
+
+**Integration tests**
+- Multi-file ingestion.
+- End-to-end processing.
+- Checkpoint recovery.
+- Storage failures.
+- Interrupted jobs.
+- Reprocessing.
+
+**Regression tests**
+- Previously corrected defects.
+- Known business-data edge cases.
+- Historical sample datasets.
+
+**Performance tests**
+- Small datasets.
+- Medium datasets.
+- Large datasets.
+- High-column-count datasets.
+- Large file collections.
+- Memory pressure.
+
+**Security tests**
+- Invalid file extensions.
+- Malformed files.
+- Path traversal.
+- Oversized inputs.
+- Archive bombs.
+- Malicious document samples.
+- Unsafe configuration values.
+
+**Property-based tests**
+- Record counts reconcile under defined rules.
+- Deduplication is deterministic.
+- Standardisation is repeatable.
+- Reprocessing does not introduce duplicate outputs.
+
+Never use only clean sample files to certify the engine.
+
+# 22. Operational recovery and maintenance
+
+The engine must support:
+
+- Graceful shutdown.
+- Interrupted-job detection.
+- Stale temporary-file cleanup.
+- Job status recovery.
+- Storage health checks.
+- Database backup and restoration.
+- Log rotation.
+- Dependency updates.
+- Configuration validation.
+- Diagnostic reports.
+
+Before cloud production launch, implement and test backup restoration, access controls, monitoring and incident-response procedures.
+
+# 23. Initial implementation scope
+
+The first build will include:
+
+1. Python package foundation.
+2. Shared core models and error taxonomy.
+3. File ingestion and file validation.
+4. Excel and CSV readers.
+5. File hashing and metadata.
+6. Schema discovery.
+7. Schema mapping.
+8. Data standardisation.
+9. Multi-file consolidation.
+10. Deduplication.
+11. Configurable validation.
+12. Exception reporting.
+13. Output generation.
+14. Processing manifest.
+15. Job execution metadata.
+16. Structured logging.
+17. Unit and integration tests.
+18. Performance and recovery tests.
+
+Deferred:
+- PDF/OCR extraction.
+- BI dashboards.
+- Customer-facing API.
+- Cloud orchestration.
+- Multi-tenant platform integration.
+- Automated external-system integrations.
+
+# 24. Definition of production readiness
+
+The first engine must not be called production-ready merely because it works on a developer's laptop.
+
+Before accepting real customer data, it must demonstrate:
+
+- Correct processing of supported input formats.
+- Reliable handling of malformed inputs.
+- No silent data loss.
+- Verifiable output record counts.
+- Reproducible processing.
+- Safe failure behaviour.
+- Bounded retries.
+- Tested recovery behaviour.
+- Controlled resource consumption.
+- Secure file handling.
+- Complete execution metadata.
+- Usable exception reports.
+- Automated regression coverage.
+- Documented limitations.
+- Tested backup and restoration for persistent metadata.
+- A documented operational procedure.
+
+Production readiness applies to a defined workload and deployment environment. It is not a universal guarantee for unlimited file sizes or every possible business dataset.
+
+# 25. Implementation sequence
+
+| Milestone | Deliverable |
+|---|---|
+| E0 | Repository and environment assessment |
+| E1 | Python package foundation |
+| E2 | Shared core models, errors and logging |
+| E3 | File ingestion and validation |
+| E4 | Schema discovery and mapping |
+| E5 | Standardisation and consolidation |
+| E6 | Deduplication and reconciliation |
+| E7 | Quality validation and exception reports |
+| E8 | Output generation and manifest |
+| E9 | Checkpointing, retry and recovery |
+| E10 | Security, regression and performance testing |
+| E11 | Controlled pilot readiness |
+
+Each milestone requires its own tests and acceptance review before the next major stage.
+
+---
+
+# Final engineering principle
+
+Workora is not being built to move files from one format to another.
+
+It is being built to take inconsistent, complex business inputs and turn them into dependable business outputs.
+
+The engine must know:
+- What it received.
+- What it did.
+- Why it did it.
+- What succeeded.
+- What failed.
+- What needs review.
+- Whether the output can be trusted.
+
+**Reliability, transparency and verifiable results are the foundation of Workora.**

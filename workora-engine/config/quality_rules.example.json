@@ -1,0 +1,82 @@
+{
+  "config_version": "1.0.0",
+  "pipeline_version": "0.7.0",
+  "min_coverage_checks": 1,
+  "pass_score_threshold": 95.0,
+  "warning_score_threshold": 80.0,
+  "expose_actual_values": false,
+  "max_exceptions_emitted": 50000,
+  "mandatory_fields": ["customer_id", "invoice_date", "net_amount"],
+  "downstream_dependent_fields": ["net_amount", "currency"],
+  "dimension_weights": {
+    "COMPLETENESS": 0.25,
+    "VALIDITY": 0.25,
+    "CONSISTENCY": 0.15,
+    "UNIQUENESS": 0.15,
+    "ACCURACY_INDICATOR": 0.10,
+    "INTEGRITY": 0.10
+  },
+  "prioritisation": {
+    "business_impact_by_column": {
+      "net_amount": "HIGH",
+      "currency": "MEDIUM"
+    },
+    "mandatory_field_bonus": 20,
+    "downstream_dependency_bonus": 15
+  },
+  "rules": [
+    {
+      "rule_id": "comp_customer_id",
+      "name": "Customer ID Required",
+      "description": "Every record must have a customer identifier.",
+      "target_dataset": "*",
+      "target_columns": ["customer_id"],
+      "rule_type": "NOT_NULL",
+      "dimension": "COMPLETENESS",
+      "severity": "CRITICAL",
+      "suggested_action": "Populate the missing customer_id from the source system."
+    },
+    {
+      "rule_id": "val_invoice_date",
+      "name": "Invoice Date Format",
+      "description": "Invoice date must be a valid ISO date.",
+      "target_dataset": "*",
+      "target_columns": ["invoice_date"],
+      "rule_type": "DATE_RANGE",
+      "dimension": "VALIDITY",
+      "severity": "ERROR",
+      "params": {
+        "min": "2020-01-01",
+        "max": "2030-12-31"
+      }
+    },
+    {
+      "rule_id": "val_net_amount_range",
+      "name": "Net Amount Non-Negative",
+      "description": "Net amount must be >= 0 unless credit note.",
+      "target_dataset": "*",
+      "target_columns": ["net_amount"],
+      "rule_type": "NUMERIC_RANGE",
+      "dimension": "VALIDITY",
+      "severity": "ERROR",
+      "params": {
+        "min": "0"
+      }
+    },
+    {
+      "rule_id": "val_currency_allowed",
+      "name": "Supported Currencies",
+      "description": "Currency must be an approved ISO code.",
+      "target_dataset": "*",
+      "target_columns": ["currency"],
+      "rule_type": "ALLOWED_VALUES",
+      "dimension": "CONSISTENCY",
+      "severity": "WARNING",
+      "params": {
+        "values": ["USD", "EUR", "GBP", "INR"]
+      }
+    }
+  ],
+  "output_formats": ["CSV"],
+  "sanitize_formula_injection": true
+}
