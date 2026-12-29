@@ -40,10 +40,16 @@ from workora_engine.services.document_extraction.preprocessing import GrayImage,
 from workora_engine.ingestion.hashing import compute_sha256_file
 from workora_engine.storage.local import LocalStorageBackend
 
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
 
 def _extract_dex2(tmp_path: Path, pdf_bytes: bytes, name: str = "bundle.pdf"):
     storage = LocalStorageBackend(tmp_path / "storage")
-    meta = DocumentMetadataStore()
+    meta = DocumentMetadataStore(context=_P181_CTX)
     ing = ingest_document_stream(
         io.BytesIO(pdf_bytes),
         original_filename=name,

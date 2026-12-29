@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import threading
 import time
 import tracemalloc
@@ -56,9 +57,32 @@ from workora_engine.processing.resource_manager import ResourceManager
 from workora_engine.processing.retry import classify_error, execute_with_retry
 from workora_engine.storage.interfaces import MetadataStore, StorageBackend
 from workora_engine.storage.metadata import LocalMetadataStore
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    require_verified_tenant_context,
+)
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
 
 StageHandler = Callable[[ExecutionContext], StageOutput]
 _logger = get_logger("processing.orchestrator")
+
+
+def _delete_temporary_preserving_active_exception(
+    storage: StorageBackend,
+    job_id: JobId,
+    execution_id: ExecutionId,
+) -> None:
+    """Raise cleanup errors on success, but retain an already active processing exception."""
+    active_error = sys.exc_info()[1]
+    try:
+        storage.delete_temporary(job_id, execution_id)
+    except Exception as cleanup_exc:
+        if active_error is None:
+            raise
+        _logger.warning(
+            "Temporary cleanup failed while preserving processing exception",
+            extra={"error_type": type(cleanup_exc).__name__},
+        )
 
 
 def _compute_paths_fingerprint(paths: Sequence[Path]) -> tuple[str, tuple[str, ...]]:
@@ -136,6 +160,7 @@ class PipelineOrchestrator:
         resource_manager: ResourceManager | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         rng_seed: int | None = None,
+        tenant_context: TenantExecutionContext | None = None,
     ) -> None:
         self._config = config
         self._pipeline = (
@@ -144,7 +169,17 @@ class PipelineOrchestrator:
         self._ordered_stages = validate_pipeline_definition(self._pipeline, config)
         self._handlers = dict(handlers)
         self._storage = storage
-        self._metadata = metadata_store if metadata_store is not None else LocalMetadataStore()
+        if metadata_store is not None:
+            self._metadata = metadata_store
+        else:
+            derived_ctx = (
+                storage.context
+                if isinstance(storage, TenantScopedStorageBackend)
+                else tenant_context
+            )
+            self._metadata = LocalMetadataStore(
+                context=require_verified_tenant_context(derived_ctx)
+            )
         self._resources = (
             resource_manager if resource_manager is not None else ResourceManager(config.resources)
         )
@@ -697,10 +732,13 @@ class PipelineOrchestrator:
                     JobStatus.COMPLETED,
                     JobStatus.COMPLETED_WITH_WARNINGS,
                 }
-                if succeeded and not self._config.retain_intermediate_on_success:
-                    self._storage.delete_temporary(resolved_job, resolved_exec)
-                elif not succeeded and not self._config.retain_intermediate_on_failure:
-                    self._storage.delete_temporary(resolved_job, resolved_exec)
+                should_cleanup = (
+                    succeeded and not self._config.retain_intermediate_on_success
+                ) or (not succeeded and not self._config.retain_intermediate_on_failure)
+                if should_cleanup:
+                    _delete_temporary_preserving_active_exception(
+                        self._storage, resolved_job, resolved_exec
+                    )
 
             stage_tuple = tuple(
                 ctx.stage_results[s.stage_id]

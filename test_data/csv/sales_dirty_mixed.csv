@@ -1,0 +1,9 @@
+txn_id,posting_date,region,amount,currency,note
+000201,2026-01-10,North,100.00,INR,clean
+000201,2026-01-10,North,100.00,INR,exact duplicate
+000202,2026-01-12,South,250.00,INR,credit original
+000202,2026-01-12,South,299.00,INR,conflicting amount
+000203,not-a-date,East,50.00,INR,invalid date
+,2026-01-15,West,10.00,INR,missing id
+000204,2026-01-18,North,-25.50,INR,=CMD|'/C calc'!A0
+000205,2026-01-25,South,abc,INR,invalid amount

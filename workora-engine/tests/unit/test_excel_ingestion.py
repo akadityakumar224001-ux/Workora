@@ -7,6 +7,11 @@ from tests.fixtures.ooxml_builder import SheetSpec, build_encrypted_ole2_stub, b
 from workora_engine.core.config import load_limits_config
 from workora_engine.core.exceptions import ErrorCode
 from workora_engine.ingestion import EligibilityStatus, IngestionOptions, ingest_files
+from workora_engine.storage import TenantExecutionContext
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _LIMITS = load_limits_config(Path(__file__).resolve().parents[2] / "config" / "limits.json")
 
@@ -26,7 +31,7 @@ def test_valid_multisheet_xlsx_with_hidden_empty_merged_and_formulas(tmp_path: P
         ],
     )
 
-    res = ingest_files([wb], limits=_LIMITS)
+    res = ingest_files([wb], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert res.all_files_accepted is True
     meta = res.accepted_files[0]
     assert meta.detected_format == "xlsx"
@@ -57,7 +62,7 @@ def test_xlsm_accepted_without_executing_macros_and_policy_block(tmp_path: Path)
         macro_enabled=True,
     )
 
-    res = ingest_files([xlsm], limits=_LIMITS)
+    res = ingest_files([xlsm], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert res.all_files_accepted is True
     meta = res.accepted_files[0]
     assert meta.detected_format == "xlsm"
@@ -68,6 +73,7 @@ def test_xlsm_accepted_without_executing_macros_and_policy_block(tmp_path: Path)
         [xlsm],
         limits=_LIMITS,
         options=IngestionOptions(excel_allow_xlsm=False),
+        tenant_context=_TEST_CTX,
     )
     assert len(blocked.rejected_files) == 1
     assert any(v.error_code is ErrorCode.UNSUPPORTED_FORMAT for v in blocked.errors)
@@ -75,7 +81,7 @@ def test_xlsm_accepted_without_executing_macros_and_policy_block(tmp_path: Path)
 
 def test_all_empty_corrupted_missing_workbook_and_encrypted_files(tmp_path: Path) -> None:
     all_empty = build_workbook(tmp_path / "empty_sheets.xlsx", [SheetSpec(name="S1", rows=[])])
-    r_empty = ingest_files([all_empty], limits=_LIMITS)
+    r_empty = ingest_files([all_empty], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(r_empty.rejected_files) == 1
     assert any(v.error_code is ErrorCode.EMPTY_FILE for v in r_empty.errors)
 
@@ -84,7 +90,7 @@ def test_all_empty_corrupted_missing_workbook_and_encrypted_files(tmp_path: Path
         [SheetSpec(name="S1", rows=[["a"], [1]])],
         include_workbook_xml=False,
     )
-    r_missing = ingest_files([missing_wb], limits=_LIMITS)
+    r_missing = ingest_files([missing_wb], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(r_missing.rejected_files) == 1
     assert any(v.error_code is ErrorCode.CORRUPTED_FILE for v in r_missing.errors)
 
@@ -100,12 +106,12 @@ def test_all_empty_corrupted_missing_workbook_and_encrypted_files(tmp_path: Path
                 b"<worksheet><broken>" if item.filename.endswith("sheet1.xml") else zin.read(item)
             )
             zout.writestr(item, data)
-    r_broken = ingest_files([broken_path], limits=_LIMITS)
+    r_broken = ingest_files([broken_path], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(r_broken.rejected_files) == 1
     assert any(v.error_code is ErrorCode.EXCEL_PARSE_ERROR for v in r_broken.errors)
 
     encrypted_ole2 = build_encrypted_ole2_stub(tmp_path / "locked.xlsx")
-    r_enc = ingest_files([encrypted_ole2], limits=_LIMITS)
+    r_enc = ingest_files([encrypted_ole2], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(r_enc.rejected_files) == 1
     assert any(v.error_code is ErrorCode.PASSWORD_PROTECTED_FILE for v in r_enc.errors)
 
@@ -118,6 +124,7 @@ def test_all_empty_corrupted_missing_workbook_and_encrypted_files(tmp_path: Path
         ],
         limits=_LIMITS,
         options=IngestionOptions(excel_max_worksheets=2),
+        tenant_context=_TEST_CTX,
     )
     assert len(ws_limit.rejected_files) == 1
     assert any(v.error_code is ErrorCode.RESOURCE_LIMIT_EXCEEDED for v in ws_limit.errors)

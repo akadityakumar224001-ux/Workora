@@ -54,6 +54,11 @@ from workora_engine.services.document_extraction.dex9_writers import (
     write_multisheet_xlsx,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _pdf_inv(inv_no: str, vendor: str, total: str, currency: str = "GBP") -> bytes:
@@ -142,7 +147,7 @@ def test_consolidation_policies_currency_separation_credit_notes_and_dex8_e2e(
     tmp_path: Path,
 ) -> None:
     storage = LocalStorageBackend(tmp_path / "storage")
-    registry = ArtifactRegistry(tmp_path / "registry")
+    registry = ArtifactRegistry(tmp_path / "registry", context=_TEST_TENANT_CTX)
     review_svc = HumanReviewService()
     sup = AuthenticatedReviewer("sup_1", ReviewRole.REVIEW_SUPERVISOR, "cust_a")
     sen = AuthenticatedReviewer("sen_1", ReviewRole.SENIOR_REVIEWER, "cust_a")
@@ -150,6 +155,7 @@ def test_consolidation_policies_currency_separation_credit_notes_and_dex8_e2e(
     # 1. Clean GBP invoice + EUR invoice + failing mismatch + invalid exe through DEX-8!
     orch = Dex8BatchOrchestrator(
         storage,
+        tenant_context=_TEST_TENANT_CTX,
         config=Dex8BatchConfig(max_concurrent_documents=1, enable_review_cases=True),
         review_service=review_svc,
     )

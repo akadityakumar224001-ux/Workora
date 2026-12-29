@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from workora_engine.core.security import safe_rmtree_under_root
 from workora_engine.core.exceptions import ErrorCode, InfrastructureError, ProcessingError
 from workora_engine.core.models import ExecutionManifest, OutputArtifactRef
 from workora_engine.core.status import ExceptionSeverity, ServiceCode
@@ -20,6 +20,7 @@ from workora_engine.services.data_processing.writers import (
     write_json_file,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant_local import require_isolated_local_storage
 from workora_engine.validation.models import QualityAssessmentConfig, QualityAssessmentReport
 
 _EXC_HEADERS: tuple[str, ...] = (
@@ -119,16 +120,15 @@ def publish_quality_reports(
             "Parquet output requires optional 'pyarrow' or 'polars' dependency.",
             code=ErrorCode.CONFIGURATION_ERROR,
         )
+    root = require_isolated_local_storage(storage, label="publish_quality_reports")
     staging = (
-        storage.root_dir
+        root
         / "tmp"
         / report.job_id.value
         / report.execution_id.value
         / "quality_staging"
     )
-    output_dir = (
-        storage.root_dir / "outputs" / report.job_id.value / report.execution_id.value / "quality"
-    )
+    output_dir = root / "outputs" / report.job_id.value / report.execution_id.value / "quality"
     staging.mkdir(parents=True, exist_ok=True)
     os.chmod(staging, 0o700)
     published = False
@@ -389,7 +389,7 @@ def publish_quality_reports(
             artifacts.append(
                 OutputArtifactRef(
                     artifact_id=art_id,
-                    storage_key=dest.relative_to(storage.root_dir).as_posix(),
+                    storage_key=dest.relative_to(root).as_posix(),
                     format=fmt,
                     size_bytes=stats.size_bytes,
                     sha256=stats.sha256,
@@ -424,7 +424,7 @@ def publish_quality_reports(
         artifacts.append(
             OutputArtifactRef(
                 artifact_id="execution_manifest",
-                storage_key=m_dest.relative_to(storage.root_dir).as_posix(),
+                storage_key=m_dest.relative_to(root).as_posix(),
                 format="json",
                 size_bytes=m_stats.size_bytes,
                 sha256=m_stats.sha256,
@@ -440,6 +440,6 @@ def publish_quality_reports(
         ) from exc
     finally:
         if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+            safe_rmtree_under_root(root, staging)
         if not published and output_dir.exists():
-            shutil.rmtree(output_dir, ignore_errors=True)
+            safe_rmtree_under_root(root, output_dir)

@@ -13,7 +13,11 @@ from workora_engine.cli.main import main
 from workora_engine.core.config import load_limits_config
 from workora_engine.core.exceptions import ErrorCode
 from workora_engine.ingestion import IngestionOptions, ingest_files
-from workora_engine.storage import LocalStorageBackend
+from workora_engine.storage import LocalStorageBackend, TenantExecutionContext
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _LIMITS = load_limits_config(_PROJECT_ROOT / "config" / "limits.json")
@@ -55,7 +59,7 @@ def test_duplicate_file_detection_and_rejected_does_not_poison_hashes(tmp_path: 
     f1.write_text(content, encoding="utf-8")
     f2.write_text(content, encoding="utf-8")
 
-    res_warn = ingest_files([f1, f2], limits=_LIMITS)
+    res_warn = ingest_files([f1, f2], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(res_warn.accepted_files) == 2
     assert res_warn.accepted_files[0].is_duplicate is False
     assert res_warn.accepted_files[1].is_duplicate is True
@@ -65,6 +69,7 @@ def test_duplicate_file_detection_and_rejected_does_not_poison_hashes(tmp_path: 
         [f1, f2],
         limits=_LIMITS,
         options=IngestionOptions(fail_on_duplicate_file=True),
+        tenant_context=_TEST_CTX,
     )
     assert len(res_fail.accepted_files) == 1
     assert len(res_fail.rejected_files) == 1
@@ -74,7 +79,7 @@ def test_duplicate_file_detection_and_rejected_does_not_poison_hashes(tmp_path: 
     bad2 = tmp_path / "b2.csv"
     bad1.write_text('a,b\n"bad,1\n', encoding="utf-8")
     bad2.write_text('a,b\n"bad,1\n', encoding="utf-8")
-    res_bad = ingest_files([bad1, bad2], limits=_LIMITS)
+    res_bad = ingest_files([bad1, bad2], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(res_bad.rejected_files) == 2
     assert all(not m.is_duplicate for m in res_bad.rejected_files)
 
@@ -87,13 +92,13 @@ def test_batch_count_and_total_size_limits(tmp_path: Path) -> None:
         f.write_text("col1,col2\nvalue1,value2\n", encoding="utf-8")
 
     tight_count = replace(_LIMITS, max_file_count=2)
-    res_count = ingest_files([f1, f2, f3], limits=tight_count)
+    res_count = ingest_files([f1, f2, f3], limits=tight_count, tenant_context=_TEST_CTX)
     assert len(res_count.accepted_files) == 2
     assert len(res_count.rejected_files) == 1
     assert any(v.error_code is ErrorCode.FILE_LIMIT_EXCEEDED for v in res_count.errors)
 
     tight_total = replace(_LIMITS, max_file_size_bytes=40, max_total_input_bytes=40)
-    res_total = ingest_files([f1, f2], limits=tight_total)
+    res_total = ingest_files([f1, f2], limits=tight_total, tenant_context=_TEST_CTX)
     assert len(res_total.accepted_files) == 1
     assert len(res_total.rejected_files) == 1
     assert any(v.error_code is ErrorCode.FILE_LIMIT_EXCEEDED for v in res_total.errors)
@@ -106,7 +111,7 @@ def test_permission_error_is_classified_cleanly(tmp_path: Path) -> None:
     restricted.write_text("a,b\n1,2\n", encoding="utf-8")
     restricted.chmod(0o000)
     try:
-        res = ingest_files([restricted], limits=_LIMITS)
+        res = ingest_files([restricted], limits=_LIMITS, tenant_context=_TEST_CTX)
         assert len(res.rejected_files) == 1
         assert any(v.error_code is ErrorCode.PERMISSION_DENIED for v in res.errors)
     finally:
@@ -130,6 +135,7 @@ def test_cli_ingest_command_and_large_csv_streaming_metric(tmp_path: Path) -> No
     rc_ok = main(
         ["ingest", "--engine", engine_cfg, "--limits", limits_cfg, str(good)],
         stdout=out_ok,
+        tenant_context=_TEST_CTX,
     )
     assert rc_ok == 0
     payload_ok = json.loads(out_ok.getvalue())
@@ -138,8 +144,8 @@ def test_cli_ingest_command_and_large_csv_streaming_metric(tmp_path: Path) -> No
     assert payload_ok["peak_memory_bytes"] < 20 * 1024 * 1024
 
     # Repeated ingestion yields identical SHA-256 and row counts.
-    rep1 = ingest_files([good], limits=_LIMITS)
-    rep2 = ingest_files([good], limits=_LIMITS)
+    rep1 = ingest_files([good], limits=_LIMITS, tenant_context=_TEST_CTX)
+    rep2 = ingest_files([good], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert rep1.accepted_files[0].sha256 == rep2.accepted_files[0].sha256
     assert rep1.accepted_files[0].csv_metadata == rep2.accepted_files[0].csv_metadata
 
@@ -147,6 +153,7 @@ def test_cli_ingest_command_and_large_csv_streaming_metric(tmp_path: Path) -> No
     rc_mix = main(
         ["ingest", "--engine", engine_cfg, "--limits", limits_cfg, str(good), str(bad)],
         stdout=out_mix,
+        tenant_context=_TEST_CTX,
     )
     assert rc_mix == 1
     payload_mix = json.loads(out_mix.getvalue())

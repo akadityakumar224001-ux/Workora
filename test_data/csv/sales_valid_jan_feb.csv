@@ -1,0 +1,7 @@
+txn_id,posting_date,region,product,qty,unit_price,amount,currency
+000101,2026-01-05,North,Starter,2,50.10,100.20,INR
+000102,2026-01-12,South,Growth,1,200.55,200.55,INR
+000103,2026-01-20,East,Starter,3,40.00,120.00,INR
+000104,2026-02-03,North,Enterprise,1,500.75,500.75,INR
+000105,2026-02-14,South,Growth,2,150.25,300.50,INR
+000106,2026-02-22,West,Starter,5,20.10,100.50,INR

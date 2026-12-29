@@ -27,12 +27,18 @@ from workora_engine.services.document_extraction import (
 )
 from workora_engine.storage.local import LocalStorageBackend
 
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
 
 def _setup(tmp_path: Path) -> tuple[JobId, ExecutionId, LocalStorageBackend, DocumentMetadataStore]:
     job_id = JobId.generate()
     exec_id = ExecutionId.generate()
     storage = LocalStorageBackend(tmp_path / "storage")
-    meta = DocumentMetadataStore(tmp_path / "doc_meta")
+    meta = DocumentMetadataStore(tmp_path / "doc_meta", context=_P181_CTX)
     return job_id, exec_id, storage, meta
 
 
@@ -225,7 +231,7 @@ def test_duplicate_classification_policies_and_persistence_reload(tmp_path: Path
     assert first.eligible_for_processing is True
 
     # Reload metadata store from disk to verify cross-submission duplicate detection.
-    reloaded = DocumentMetadataStore(tmp_path / "doc_meta")
+    reloaded = DocumentMetadataStore(tmp_path / "doc_meta", context=_P181_CTX)
 
     identical = ingest_document_stream(
         io.BytesIO(p1),
@@ -426,7 +432,7 @@ def test_interrupted_write_permission_error_disk_full_and_no_content_in_logs(
     assert 520 < len(big_ok) < 1024
     # First write fills > 50% of cap, second exceeds max_storage_bytes.
     storage2 = LocalStorageBackend(tmp_path / "storage_cap")
-    meta2 = DocumentMetadataStore()
+    meta2 = DocumentMetadataStore(context=_P181_CTX)
     r1 = ingest_document_stream(
         io.BytesIO(big_ok),
         original_filename="one.pdf",

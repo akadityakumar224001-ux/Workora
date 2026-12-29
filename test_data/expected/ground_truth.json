@@ -1,0 +1,86 @@
+{
+  "description": "Independently calculated exact Decimal ground truth for Workora synthetic test data",
+  "sales_valid_jan_feb": {
+    "sha256": "6dccb77e900d7dd094493c4094d221c31ecee3219f268f2aec047dbdbb3f7fbb",
+    "row_count": 6,
+    "currency": "INR",
+    "jan_2026_total": "420.75",
+    "feb_2026_total": "901.75",
+    "overall_total": "1322.50",
+    "feb_minus_jan": "481.00",
+    "by_region": {
+      "East": "120.00",
+      "North": "600.95",
+      "South": "501.05",
+      "West": "100.50"
+    }
+  },
+  "sales_dirty_mixed": {
+    "sha256": "c0fc6de11d96e046f249274ce4d3f94e367bfc715e860c9b3951e47ebe8c1938",
+    "row_count": 8,
+    "exact_duplicate_extra_rows": 1,
+    "conflicting_key_groups": 1,
+    "missing_id_rows": 1,
+    "invalid_date_rows": 1,
+    "invalid_amount_rows": 1,
+    "formula_injection_rows": 1
+  },
+  "finance_gl_multisheet": {
+    "sha256": "bb68ed9d9a1ba9a0fc36cf4f86a0ab86c547f40c9d0eb7920ca1ce5f0fc85ada",
+    "visible_sheets": [
+      "GL_Entries",
+      "Accounts"
+    ],
+    "hidden_sheets": [
+      "Internal_Notes"
+    ],
+    "rev_jan_2026_usd": "449.75",
+    "cogs_jan_2026_usd": "200.00",
+    "gross_profit_jan_2026_usd": "249.75",
+    "rev_feb_2026_usd": "300.50",
+    "net_gl_sum_all_rows_usd": "950.25"
+  },
+  "ops_metrics": {
+    "sha256": "13569c4df649cf7e6d7f162fa1856ab19c639f6d5a61dc7a79520304fd32bbf2",
+    "row_count": 4,
+    "resolved_true_count": 3,
+    "resolved_false_count": 1,
+    "missing_cost_count": 1,
+    "total_present_cost": "85.75"
+  },
+  "documents": {
+    "invoice_clean_gbp": {
+      "doc_type": "INVOICE",
+      "currency": "GBP",
+      "subtotal": "150.00",
+      "tax": "30.00",
+      "total": "180.00"
+    },
+    "credit_note_gbp": {
+      "doc_type": "CREDIT_NOTE",
+      "currency": "GBP",
+      "subtotal": "-50.00",
+      "tax": "-10.00",
+      "total": "-60.00"
+    },
+    "debit_note_gbp": {
+      "doc_type": "DEBIT_NOTE",
+      "currency": "GBP",
+      "subtotal": "30.00",
+      "tax": "6.00",
+      "total": "36.00"
+    },
+    "invoice_eur": {
+      "doc_type": "INVOICE",
+      "currency": "EUR",
+      "subtotal": "200.00",
+      "tax": "38.00",
+      "total": "238.00"
+    },
+    "gbp_net_across_3_valid_docs": "156.00",
+    "invoice_missing_total": {
+      "doc_type": "INVOICE",
+      "expected_review": true
+    }
+  }
+}

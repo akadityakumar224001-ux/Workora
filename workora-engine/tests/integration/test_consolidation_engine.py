@@ -32,7 +32,11 @@ from workora_engine.services.data_processing import (
     consolidate_datasets,
     load_consolidation_config,
 )
-from workora_engine.storage import LocalStorageBackend
+from workora_engine.storage import LocalStorageBackend, TenantExecutionContext
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 _LIMITS = load_limits_config(_ROOT / "config" / "limits.json")
@@ -257,6 +261,7 @@ def test_cancellation_parquet_rejection_excel_limit_and_cli(tmp_path: Path) -> N
             str(f_csv),
         ],
         stdout=cli_out,
+        tenant_context=_TEST_CTX,
     )
     assert rc == 0
     payload = json.loads(cli_out.getvalue())

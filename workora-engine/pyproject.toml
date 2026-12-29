@@ -8,10 +8,9 @@ version = "0.1.0"
 description = "Workora modular business-processing engine (foundation)"
 readme = "README.md"
 requires-python = ">=3.12"
-# Intentionally zero runtime dependencies for the E1/E2 foundation.
-# Add and pin approved dependencies only when their corresponding module is built
-# (see WORKORA-ENGINE-IMPLEMENTATION-PLAN.md §6).
-dependencies = []
+# Sole pinned runtime security dependency: hardened XML parser preventing
+# DTD/entity/external-resource attacks (P1.3 XML hardening, ADV-009).
+dependencies = ["defusedxml==0.7.1"]
 
 [project.scripts]
 workora-engine = "workora_engine.cli.main:main"

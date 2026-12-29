@@ -28,3 +28,7 @@ Evaluation order:
 ## Configuration Example
 
 See [config/mapping_policy.example.json](../config/mapping_policy.example.json) and validate strictly via `load_mapping_policy()`.
+
+## Intelligent Schema Mapping & Approval (ISM)
+
+For heterogeneous customer datasets requiring AI-assisted semantic recommendations, customer Excel mapping workbook review/import, reusable versioned mapping profiles (with disk hydration across restarts), and 4-level schema drift detection, use `workora_engine.schema.ism` (see [WORKORA-ISM-001](ism/WORKORA-ISM-001.md) through [WORKORA-ISM-005](ism/WORKORA-ISM-005.md)).

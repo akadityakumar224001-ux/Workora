@@ -63,6 +63,7 @@ from workora_engine.services.document_extraction.validators import (
     StdlibPdfInspector,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant_local import require_isolated_local_storage
 
 _logger = get_logger("services.document_extraction.ingestion")
 
@@ -194,7 +195,7 @@ def _inspect_filename(
 
 def _workspace_storage_bytes(storage: LocalStorageBackend) -> int:
     total = 0
-    root = storage.root_dir
+    root = require_isolated_local_storage(storage, label="document_ingestion")
     for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
         for fname in filenames:
             if fname.startswith(".tmp_") or fname.startswith(".docstage_"):
@@ -220,7 +221,8 @@ def _stage_stream_no_overwrite(
     remaining_storage_bytes: int | None = None,
 ) -> tuple[str, int]:
     """Stream untrusted bytes into isolated 0o600 storage without overwriting existing objects."""
-    target = resolve_safe_path(storage.root_dir, storage_key)
+    root = require_isolated_local_storage(storage, label="document_ingestion")
+    target = resolve_safe_path(root, storage_key)
     target.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(target.parent, 0o700)
     if target.exists():
@@ -330,9 +332,10 @@ def _move_to_quarantine(
     staged_key: str,
 ) -> str:
     """Atomically isolate a rejected/suspicious document under `quarantine/<job_id>/`."""
+    root = require_isolated_local_storage(storage, label="document_ingestion")
     q_key = f"quarantine/{job_id.value}/{document_id}.bin"
-    src = resolve_safe_path(storage.root_dir, staged_key)
-    dst = resolve_safe_path(storage.root_dir, q_key)
+    src = resolve_safe_path(root, staged_key)
+    dst = resolve_safe_path(root, q_key)
     dst.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(dst.parent, 0o700)
     if dst.exists():
@@ -346,10 +349,11 @@ def _move_to_quarantine(
 
 
 def _check_free_disk(storage: LocalStorageBackend, required_bytes: int) -> None:
+    root = require_isolated_local_storage(storage, label="document_ingestion")
     if required_bytes <= 0:
         return
     try:
-        usage = shutil.disk_usage(storage.root_dir)
+        usage = shutil.disk_usage(root)
     except OSError:
         return
     if usage.free < required_bytes:

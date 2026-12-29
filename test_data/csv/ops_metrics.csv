@@ -1,0 +1,5 @@
+ticket_id,date,team,sla_hours,resolved,cost
+TK-001,2026-01-05,Billing,4.0,true,25.00
+TK-002,2026-01-06,Billing,8.0,true,45.50
+TK-003,2026-01-07,Ops,12.0,false,
+TK-004,2026-01-08,Ops,2.0,true,15.25

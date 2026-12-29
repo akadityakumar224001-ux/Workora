@@ -1,0 +1,112 @@
+[
+  {
+    "benchmark": "E3_streaming_csv_read",
+    "rows": 10000,
+    "rows_read": 10000,
+    "input_mb": 0.3,
+    "duration_s": 0.058,
+    "rows_per_s": 171615,
+    "peak_heap_mb": 2.89
+  },
+  {
+    "benchmark": "RBI8_streaming_csv_export",
+    "rows": 10000,
+    "rows_written": 10000,
+    "output_mb": 0.29,
+    "duration_s": 0.131,
+    "rows_per_s": 76200,
+    "peak_heap_mb": 0.38
+  },
+  {
+    "benchmark": "RBI5_decimal_sum_4_regions",
+    "rows": 10000,
+    "overall_value": "507500.00",
+    "duration_s": 0.342,
+    "rows_per_s": 29250,
+    "peak_heap_mb": 3.07
+  },
+  {
+    "benchmark": "RBI6_hash_match_decimal_recon",
+    "rows_per_side": 10000,
+    "outcome": "RECONCILED",
+    "duration_s": 0.818,
+    "peak_heap_mb": 9.99
+  },
+  {
+    "benchmark": "E3_streaming_csv_read",
+    "rows": 100000,
+    "rows_read": 100000,
+    "input_mb": 3.0,
+    "duration_s": 0.516,
+    "rows_per_s": 193813,
+    "peak_heap_mb": 5.63
+  },
+  {
+    "benchmark": "RBI8_streaming_csv_export",
+    "rows": 100000,
+    "rows_written": 100000,
+    "output_mb": 2.9,
+    "duration_s": 1.364,
+    "rows_per_s": 73323,
+    "peak_heap_mb": 0.38
+  },
+  {
+    "benchmark": "RBI5_decimal_sum_4_regions",
+    "rows": 100000,
+    "overall_value": "5075000.00",
+    "duration_s": 3.583,
+    "rows_per_s": 27912,
+    "peak_heap_mb": 30.53
+  },
+  {
+    "benchmark": "RBI6_hash_match_decimal_recon",
+    "rows_per_side": 100000,
+    "outcome": "RECONCILED",
+    "duration_s": 9.028,
+    "peak_heap_mb": 104.48
+  },
+  {
+    "benchmark": "E3_streaming_csv_read",
+    "rows": 500000,
+    "rows_read": 500000,
+    "input_mb": 14.98,
+    "duration_s": 5.248,
+    "rows_per_s": 95265,
+    "peak_heap_mb": 5.63
+  },
+  {
+    "benchmark": "RBI8_streaming_csv_export",
+    "rows": 500000,
+    "rows_written": 500000,
+    "output_mb": 14.51,
+    "duration_s": 6.972,
+    "rows_per_s": 71719,
+    "peak_heap_mb": 0.38
+  },
+  {
+    "benchmark": "RBI5_decimal_sum_4_regions",
+    "rows": 500000,
+    "overall_value": "25375000.00",
+    "duration_s": 18.595,
+    "rows_per_s": 26889,
+    "peak_heap_mb": 152.91
+  },
+  {
+    "benchmark": "E3_streaming_csv_read",
+    "rows": 1000000,
+    "rows_read": 1000000,
+    "input_mb": 29.96,
+    "duration_s": 5.237,
+    "rows_per_s": 190944,
+    "peak_heap_mb": 5.63
+  },
+  {
+    "benchmark": "RBI8_streaming_csv_export",
+    "rows": 1000000,
+    "rows_written": 1000000,
+    "output_mb": 29.01,
+    "duration_s": 13.954,
+    "rows_per_s": 71665,
+    "peak_heap_mb": 0.38
+  }
+]

@@ -29,6 +29,7 @@ from workora_engine.core.exceptions import (
 )
 from workora_engine.core.logging import LogContext, get_logger
 from workora_engine.core.models import ExecutionId, JobId, canonical_sha256, utc_now
+from workora_engine.privacy.models import EffectivePrivacyPolicy, ProcessingMode
 from workora_engine.processing.retry import classify_error, compute_backoff_delay
 from workora_engine.services.document_extraction.dex4_pipeline import analyze_document_dex4
 from workora_engine.services.document_extraction.dex5_pipeline import extract_documents_dex5
@@ -71,8 +72,28 @@ from workora_engine.services.document_extraction.ocr_interfaces import OcrEngine
 from workora_engine.services.document_extraction.ocr_pipeline import process_document_hybrid
 from workora_engine.services.document_extraction.pdf_native import extract_pdf_document
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    require_verified_tenant_context,
+)
+from workora_engine.storage.tenant_local import (
+    TenantScopedStorageBackend,
+    require_isolated_local_storage,
+)
 
 _logger = get_logger("services.document_extraction.dex8_orchestrator")
+
+
+def resolve_dex_processing_mode(policy: EffectivePrivacyPolicy | None = None) -> ProcessingMode:
+    """Resolve effective mode metadata for DEX (defaults to PRIVATE_NO_EXTERNAL_AI).
+
+    NOTE (P14-005): Passive mode helper only — DEX currently performs strictly local/
+    deterministic execution. Any future AI-capable DEX step MUST route through the
+    central `AiDataGateway` rather than relying on this helper alone.
+    """
+    if policy is None:
+        return ProcessingMode.PRIVATE_NO_EXTERNAL_AI
+    return policy.processing_mode
 
 
 def _det_batch_id(customer_id: str, idem_key: str, cfg_fp: str) -> str:
@@ -258,8 +279,15 @@ class Dex8BatchOrchestrator:
         review_service: HumanReviewService | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         stage_hook: Callable[[Dex8Stage, str], None] | None = None,
+        tenant_context: TenantExecutionContext | None = None,
     ) -> None:
+        require_isolated_local_storage(storage, label="Dex8BatchOrchestrator")
         self._storage = storage
+        self._tenant_context = (
+            storage.context
+            if isinstance(storage, TenantScopedStorageBackend)
+            else tenant_context
+        )
         self._config = config if config is not None else Dex8BatchConfig()
         self._checkpoints = DocumentCheckpointStore(storage)
         self._ocr_engine = ocr_engine
@@ -361,7 +389,9 @@ class Dex8BatchOrchestrator:
         job_id = JobId.generate()
         exec_id = ExecutionId.generate()
         ing_cfg = active_cfg.ingestion_config or DocumentIngestionConfig()
-        meta_store = DocumentMetadataStore()
+        meta_store = DocumentMetadataStore(
+            context=require_verified_tenant_context(self._tenant_context)
+        )
         doc_records: list[DocumentExecutionRecord] = []
         ing_map: dict[str, DocumentValidationResult] = {}
         batch_warnings: list[str] = []

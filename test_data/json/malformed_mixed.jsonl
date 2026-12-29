@@ -1,0 +1,4 @@
+{"id":"1","amount":"10.00"}
+{broken json line
+{"id":"2","amount":NaN}
+{"id":"3","amount":"20.50"}

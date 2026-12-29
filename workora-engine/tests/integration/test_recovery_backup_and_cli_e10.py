@@ -39,8 +39,21 @@ from workora_engine.services.data_processing import (
     load_consolidation_config,
     load_deduplication_config,
 )
-from workora_engine.storage import LocalMetadataStore, LocalStorageBackend
+from workora_engine.storage import (
+    LocalMetadataStore,
+    LocalStorageBackend,
+    TenantExecutionContext,
+    TenantScopedStorageBackend,
+)
 from workora_engine.validation import load_quality_config
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -71,7 +84,7 @@ def _run_sample_pipeline(tmp_path: Path, ws: Path) -> str:
         dataset_id="sales",
     )
     store = LocalStorageBackend(ws)
-    meta = LocalMetadataStore(ws / "metadata")
+    meta = LocalMetadataStore(ws / "metadata", context=_P181_CTX)
     mc = MetricsCollector()
     res = run_data_processing_pipeline(
         (src,), inputs, PipelineConfig(), storage=store, metadata_store=meta
@@ -89,7 +102,7 @@ def _run_sample_pipeline(tmp_path: Path, ws: Path) -> str:
 
 def test_crash_recovery_scan_mark_failed_cleanup_and_shutdown(tmp_path: Path) -> None:
     store = LocalStorageBackend(tmp_path / "ws")
-    meta = LocalMetadataStore(tmp_path / "ws" / "metadata")
+    meta = LocalMetadataStore(tmp_path / "ws" / "metadata", context=_P181_CTX)
     cm = CheckpointManager(store)
 
     # 1. Interrupted RUNNING job WITH valid checkpoint -> recoverable=True.
@@ -189,7 +202,9 @@ def test_metadata_backup_verify_restore_newer_guard_and_rollback(
     ws = tmp_path / "ws"
     _run_sample_pipeline(tmp_path, ws)
     bkp_root = tmp_path / "backups"
-    b_res = create_metadata_backup(ws, bkp_root, label="pre-upgrade")
+    b_res = create_metadata_backup(
+        ws, bkp_root, label="pre-upgrade", tenant_context=_P181_CTX
+    )
     assert b_res.verified is True and b_res.file_count >= 2
     bkp_dir = Path(b_res.backup_dir)
     ok, errs = verify_backup(bkp_dir)
@@ -197,16 +212,18 @@ def test_metadata_backup_verify_restore_newer_guard_and_rollback(
 
     # Restore into fresh workspace succeeds.
     target = tmp_path / "restored_ws"
-    rst = restore_metadata_backup(bkp_dir, target)
+    rst = restore_metadata_backup(bkp_dir, target, tenant_context=_P181_CTX)
     assert rst.restored_files == b_res.file_count and rst.rolled_back is False
-    assert (target / "metadata" / "jobs").exists()
+    assert (target / "metadata" / "tenants" / "test_tenant" / "jobs").exists()
 
     # Newer live file refuses silent overwrite.
-    live_job = next((target / "metadata" / "jobs").rglob("*.json"))
+    live_job = next((target / "metadata" / "tenants" / "test_tenant" / "jobs").rglob("*.json"))
     future = time.time() + 3600
     os.utime(live_job, (future, future))
     with pytest.raises(DataError) as exc_info:
-        restore_metadata_backup(bkp_dir, target, allow_overwrite_newer=False)
+        restore_metadata_backup(
+            bkp_dir, target, allow_overwrite_newer=False, tenant_context=_P181_CTX
+        )
     assert exc_info.value.code is ErrorCode.CONFLICTING_RECORDS
 
     # Failed restore mid-way rolls back existing file intact!
@@ -214,15 +231,17 @@ def test_metadata_backup_verify_restore_newer_guard_and_rollback(
     orig_replace = os.replace
     calls = {"n": 0}
 
-    def _fail_second(src: object, dst: object) -> None:
+    def _fail_second(src: object, dst: object, **kw: object) -> None:
         calls["n"] += 1
-        if calls["n"] >= 2:
+        if calls["n"] == 2:
             raise OSError(28, "disk full mid-restore")
-        orig_replace(src, dst)  # type: ignore[arg-type]
+        orig_replace(src, dst, **kw)  # type: ignore[arg-type]
 
     monkeypatch.setattr(os, "replace", _fail_second)
     with pytest.raises(Exception):
-        restore_metadata_backup(bkp_dir, target, allow_overwrite_newer=True)
+        restore_metadata_backup(
+            bkp_dir, target, allow_overwrite_newer=True, tenant_context=_P181_CTX
+        )
     monkeypatch.setattr(os, "replace", orig_replace)
     assert live_job.read_text(encoding="utf-8") == '{"sentinel": "original"}'
 
@@ -241,7 +260,8 @@ def test_metadata_backup_verify_restore_newer_guard_and_rollback(
 
 def test_e10_cli_commands_roundtrip(tmp_path: Path) -> None:
     ws = tmp_path / "cli_ws"
-    _run_sample_pipeline(tmp_path, ws)
+    tenant_store = TenantScopedStorageBackend(ws, _TEST_CTX)
+    _run_sample_pipeline(tmp_path, tenant_store.tenant_root_dir)
     bkp_root = tmp_path / "cli_backups"
 
     out_diag = io.StringIO()
@@ -249,7 +269,7 @@ def test_e10_cli_commands_roundtrip(tmp_path: Path) -> None:
         [
             "diagnose",
             "--workspace",
-            str(ws),
+            str(tenant_store.tenant_root_dir),
             "--engine",
             str(_ROOT / "config" / "engine.json"),
             "--limits",
@@ -261,17 +281,29 @@ def test_e10_cli_commands_roundtrip(tmp_path: Path) -> None:
     assert json.loads(out_diag.getvalue())["overall_status"] in {"HEALTHY", "WARNING"}
 
     out_rec = io.StringIO()
-    assert main(["recover-scan", "--workspace", str(ws)], stdout=out_rec) == 0
+    assert (
+        main(["recover-scan", "--workspace", str(ws)], stdout=out_rec, tenant_context=_TEST_CTX)
+        == 0
+    )
     assert json.loads(out_rec.getvalue())["scanned_jobs"] == 1
 
     out_cln = io.StringIO()
-    assert main(["cleanup-orphans", "--workspace", str(ws)], stdout=out_cln) == 0
+    assert (
+        main(["cleanup-orphans", "--workspace", str(ws)], stdout=out_cln, tenant_context=_TEST_CTX)
+        == 0
+    )
     assert json.loads(out_cln.getvalue())["dry_run"] is True
 
     out_bkp = io.StringIO()
     assert (
         main(
-            ["backup-metadata", "--workspace", str(ws), "--backup-dir", str(bkp_root)],
+            [
+                "backup-metadata",
+                "--workspace",
+                str(tenant_store.tenant_root_dir),
+                "--backup-dir",
+                str(bkp_root),
+            ],
             stdout=out_bkp,
         )
         == 0

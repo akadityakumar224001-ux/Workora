@@ -22,6 +22,12 @@ from workora_engine.processing import (
 )
 from workora_engine.storage import LocalMetadataStore, LocalStorageBackend
 
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
 
 def test_checkpoint_save_verify_and_tamper_or_drift_rejection(tmp_path: Path) -> None:
     store = LocalStorageBackend(tmp_path / "store")
@@ -135,7 +141,7 @@ def test_checkpoint_save_verify_and_tamper_or_drift_rejection(tmp_path: Path) ->
 
 def test_local_metadata_store_persistence_threads_and_expiration(tmp_path: Path) -> None:
     meta_dir = tmp_path / "metadata"
-    store1 = LocalMetadataStore(meta_dir)
+    store1 = LocalMetadataStore(meta_dir, context=_P181_CTX)
     created_old = utc_now() - timedelta(hours=5)
     job = JobRecord(
         job_id=JobId.generate(),
@@ -154,7 +160,7 @@ def test_local_metadata_store_persistence_threads_and_expiration(tmp_path: Path)
     )
 
     # Reload from disk into a fresh store instance.
-    store2 = LocalMetadataStore(meta_dir)
+    store2 = LocalMetadataStore(meta_dir, context=_P181_CTX)
     loaded = store2.get_job(job.job_id, job.execution_id)
     assert loaded is not None
     assert loaded.job_id == job.job_id

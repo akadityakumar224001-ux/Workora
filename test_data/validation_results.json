@@ -1,0 +1,488 @@
+[
+  {
+    "section": "CORE",
+    "name": "config_and_cli",
+    "status": "PASS",
+    "details": {
+      "engine_version": "0.1.0",
+      "max_file_size_bytes": 104857600,
+      "invalid_config_code": "CONFIGURATION_ERROR"
+    }
+  },
+  {
+    "section": "CORE",
+    "name": "lifecycle_and_safe_errors",
+    "status": "PASS",
+    "details": {
+      "safe_keys": [
+        "category",
+        "code",
+        "execution_id",
+        "job_id",
+        "message",
+        "retryable"
+      ],
+      "terminal_transition_blocked": true
+    }
+  },
+  {
+    "section": "CORE",
+    "name": "storage_perms_and_atomicity",
+    "status": "PASS",
+    "details": {
+      "dir_mode": "0o700",
+      "file_mode": "0o600"
+    }
+  },
+  {
+    "section": "DATA_PROCESSING",
+    "name": "e3_ingestion_matrix",
+    "status": "PASS",
+    "details": {
+      "sales_valid_jan_feb.csv": {
+        "status": "ELIGIBLE",
+        "format": "csv",
+        "has_macros": false,
+        "sheets": null,
+        "delimiter": ",",
+        "has_bom": false
+      },
+      "sales_dirty_mixed.csv": {
+        "status": "ELIGIBLE",
+        "format": "csv",
+        "has_macros": false,
+        "sheets": null,
+        "delimiter": ",",
+        "has_bom": false
+      },
+      "sales_bom_semicolon.csv": {
+        "status": "ELIGIBLE",
+        "format": "csv",
+        "has_macros": false,
+        "sheets": null,
+        "delimiter": ";",
+        "has_bom": true
+      },
+      "finance_gl_multisheet.xlsx": {
+        "status": "ELIGIBLE_WITH_WARNINGS",
+        "format": "xlsx",
+        "has_macros": false,
+        "sheets": [
+          {
+            "name": "GL_Entries",
+            "state": "visible",
+            "merged": 1,
+            "formulas": 1,
+            "uncached_formulas": 1
+          },
+          {
+            "name": "Accounts",
+            "state": "visible",
+            "merged": 0,
+            "formulas": 0,
+            "uncached_formulas": 0
+          },
+          {
+            "name": "Internal_Notes",
+            "state": "hidden",
+            "merged": 0,
+            "formulas": 0,
+            "uncached_formulas": 0
+          }
+        ],
+        "delimiter": null,
+        "has_bom": null
+      },
+      "macro_workbook.xlsm": {
+        "status": "ELIGIBLE_WITH_WARNINGS",
+        "format": "xlsm",
+        "has_macros": true,
+        "sheets": [
+          {
+            "name": "Data",
+            "state": "visible",
+            "merged": 0,
+            "formulas": 0,
+            "uncached_formulas": 0
+          }
+        ],
+        "delimiter": null,
+        "has_bom": null
+      },
+      "corrupt_workbook.xlsx": {
+        "status": "REJECTED",
+        "format": "unknown",
+        "errors_count": 1
+      },
+      "xxe_malicious.xlsx": {
+        "status": "REJECTED",
+        "format": "unknown",
+        "errors_count": 1
+      }
+    }
+  },
+  {
+    "section": "DATA_PROCESSING",
+    "name": "e4_schema_and_leading_zeros",
+    "status": "PASS",
+    "details": {
+      "sales_types": {
+        "txn_id": "IDENTIFIER",
+        "posting_date": "DATE",
+        "region": "TEXT",
+        "product": "TEXT",
+        "qty": "INTEGER",
+        "unit_price": "DECIMAL",
+        "amount": "DECIMAL",
+        "currency": "TEXT"
+      },
+      "eu_types": {
+        "txn_id": "IDENTIFIER",
+        "date": "DATE",
+        "region": "TEXT",
+        "amount": "DECIMAL",
+        "currency": "TEXT"
+      }
+    }
+  },
+  {
+    "section": "DATA_PROCESSING",
+    "name": "e6_dedup_and_reconcile",
+    "status": "PASS",
+    "details": {
+      "dedup_counts": {
+        "AMBIGUOUS": 1,
+        "BUSINESS_KEY_DUPLICATE": 1,
+        "CONFLICTING_DUPLICATE": 1
+      },
+      "exact_counts_ignoring_note": {
+        "AMBIGUOUS": 1,
+        "CONFLICTING_DUPLICATE": 1,
+        "EXACT_DUPLICATE": 1
+      },
+      "reconciliation_ok": true
+    }
+  },
+  {
+    "section": "DOCUMENT_EXTRACTION",
+    "name": "dex_ingestion_and_ocr_routing",
+    "status": "PASS",
+    "details": {
+      "files": {
+        "credit_note_gbp.pdf": {
+          "status": "ACCEPTED",
+          "detected_format": "pdf",
+          "eligible": true,
+          "error_codes": []
+        },
+        "debit_note_gbp.pdf": {
+          "status": "ACCEPTED",
+          "detected_format": "pdf",
+          "eligible": true,
+          "error_codes": []
+        },
+        "fake_invoice.jpg": {
+          "status": "QUARANTINED",
+          "detected_format": null,
+          "eligible": false,
+          "error_codes": [
+            "INVALID_FILE_SIGNATURE"
+          ]
+        },
+        "invoice_active_js.pdf": {
+          "status": "QUARANTINED",
+          "detected_format": "pdf",
+          "eligible": false,
+          "error_codes": [
+            "ACTIVE_CONTENT_DETECTED"
+          ]
+        },
+        "invoice_clean_gbp.pdf": {
+          "status": "ACCEPTED",
+          "detected_format": "pdf",
+          "eligible": true,
+          "error_codes": []
+        },
+        "invoice_corrupt.pdf": {
+          "status": "QUARANTINED",
+          "detected_format": "pdf",
+          "eligible": false,
+          "error_codes": [
+            "CORRUPTED_FILE"
+          ]
+        },
+        "invoice_encrypted.pdf": {
+          "status": "QUARANTINED",
+          "detected_format": "pdf",
+          "eligible": false,
+          "error_codes": [
+            "PDF_ENCRYPTED"
+          ]
+        },
+        "invoice_eur.pdf": {
+          "status": "ACCEPTED",
+          "detected_format": "pdf",
+          "eligible": true,
+          "error_codes": []
+        },
+        "invoice_missing_total.pdf": {
+          "status": "ACCEPTED",
+          "detected_format": "pdf",
+          "eligible": true,
+          "error_codes": []
+        },
+        "scanned_invoice_multipage.tiff": {
+          "status": "ACCEPTED_WITH_WARNINGS",
+          "detected_format": "tiff",
+          "eligible": true,
+          "error_codes": []
+        },
+        "scanned_invoice_pdf_no_text.pdf": {
+          "status": "ACCEPTED",
+          "detected_format": "pdf",
+          "eligible": true,
+          "error_codes": []
+        },
+        "scanned_invoice_sample.png": {
+          "status": "ACCEPTED_WITH_WARNINGS",
+          "detected_format": "png",
+          "eligible": true,
+          "error_codes": []
+        }
+      },
+      "no_text_pdf_page_decision": "BLANK_OR_EMPTY",
+      "tesseract_available": false,
+      "tesseract_error_code": "OCR_ENGINE_UNAVAILABLE"
+    }
+  },
+  {
+    "section": "DOCUMENT_EXTRACTION",
+    "name": "dex_batch_extract_validate",
+    "status": "PASS",
+    "details": {
+      "batch_status": "PARTIALLY_COMPLETED",
+      "per_doc": {
+        "invoice_clean_gbp.pdf": {
+          "exec_status": "COMPLETED",
+          "doc_type": "INVOICE",
+          "validation": "PASS",
+          "quality_status": "PASS"
+        },
+        "credit_note_gbp.pdf": {
+          "exec_status": "COMPLETED_WITH_WARNINGS",
+          "doc_type": "CREDIT_NOTE",
+          "validation": "PASS_WITH_WARNINGS",
+          "quality_status": "PASS_WITH_WARNINGS"
+        },
+        "debit_note_gbp.pdf": {
+          "exec_status": "COMPLETED",
+          "doc_type": "DEBIT_NOTE",
+          "validation": "PASS",
+          "quality_status": "PASS"
+        },
+        "invoice_eur.pdf": {
+          "exec_status": "COMPLETED",
+          "doc_type": "INVOICE",
+          "validation": "PASS",
+          "quality_status": "PASS"
+        },
+        "invoice_missing_total.pdf": {
+          "exec_status": "REVIEW_REQUIRED",
+          "doc_type": "INVOICE",
+          "validation": "FAILED",
+          "quality_status": "FAILED"
+        }
+      }
+    }
+  },
+  {
+    "section": "REPORTING_BI",
+    "name": "rbi_ingestion_formats_matrix",
+    "status": "PASS",
+    "details": {
+      "sources": {
+        "SalesCSV": {
+          "status": "ACCEPTED",
+          "format": "csv",
+          "issues": []
+        },
+        "FinXLSX": {
+          "status": "ACCEPTED_WITH_WARNINGS",
+          "format": "xlsx",
+          "issues": [
+            "STRUCTURE",
+            "STRUCTURE",
+            "WORKSHEET",
+            "WORKSHEET"
+          ]
+        },
+        "FinJSON": {
+          "status": "ACCEPTED",
+          "format": "json",
+          "issues": []
+        },
+        "SalesJSONL": {
+          "status": "ACCEPTED",
+          "format": "jsonl",
+          "issues": []
+        },
+        "BadJSONL": {
+          "status": "REJECTED",
+          "format": "jsonl",
+          "issues": [
+            "JSONL_PARSE_ERROR",
+            "JSONL_PARSE_ERROR"
+          ]
+        },
+        "DeepJSON": {
+          "status": "REJECTED",
+          "format": "json",
+          "issues": [
+            "RESOURCE_LIMIT_EXCEEDED"
+          ]
+        },
+        "Parquet": {
+          "status": "REJECTED",
+          "format": "unknown",
+          "issues": [
+            "UNSUPPORTED_FORMAT"
+          ]
+        }
+      },
+      "ops_nulls": {
+        "ticket_id": 0,
+        "date": 0,
+        "team": 0,
+        "sla_hours": 0,
+        "resolved": 0,
+        "cost": 1
+      }
+    }
+  },
+  {
+    "section": "REPORTING_BI",
+    "name": "rbi_calculations_vs_ground_truth",
+    "status": "PASS",
+    "details": {
+      "feb_expected": "901.75",
+      "feb_actual": "901.75",
+      "jan_expected": "420.75",
+      "jan_actual": "420.75",
+      "overall_actual": "1322.50",
+      "regions_actual": {
+        "East": "120.00",
+        "North": "600.95",
+        "South": "501.05",
+        "West": "100.50"
+      }
+    }
+  },
+  {
+    "section": "INTEGRATION",
+    "name": "dp_writer_to_rbi",
+    "status": "PASS",
+    "details": {
+      "e5_rows": 6,
+      "sha256_lineage_match": true,
+      "leading_zero_preserved": true,
+      "overall_total_actual": "1322.50",
+      "overall_total_expected": "1322.50"
+    }
+  },
+  {
+    "section": "INTEGRATION",
+    "name": "dex9_to_rbi",
+    "status": "PASS",
+    "details": {
+      "dex9_csv_file": "01_PRIMARY_OUTPUTS/invoice_summary.csv",
+      "dex9_rows": 4,
+      "columns": [
+        "document_id",
+        "batch_id",
+        "invoice_number",
+        "invoice_type",
+        "vendor_name",
+        "vendor_identifier",
+        "buyer_name",
+        "buyer_identifier",
+        "invoice_date",
+        "due_date",
+        "purchase_order_reference",
+        "currency",
+        "subtotal",
+        "discount",
+        "tax_total",
+        "total_amount",
+        "amount_paid",
+        "balance_due",
+        "extraction_status",
+        "validation_status",
+        "review_status",
+        "release_status",
+        "source_document_reference"
+      ],
+      "rbi_ingest_status": "ACCEPTED",
+      "rbi_detected_format": "csv",
+      "gbp_net_expected": "156.00",
+      "gbp_net_actual": "156.00",
+      "eur_expected": "238.00",
+      "eur_actual": "238.00"
+    }
+  },
+  {
+    "section": "FAILURE_RECOVERY",
+    "name": "checksum_mismatch_cancel_corrupt_backup",
+    "status": "PASS",
+    "details": {
+      "doc_checksum_mismatch_status": "QUARANTINED",
+      "doc_checksum_mismatch_codes": [
+        "HASH_MISMATCH"
+      ],
+      "cancelled_eligibility": "BLOCKED",
+      "corrupt_backup_detected": true
+    }
+  },
+  {
+    "section": "FAILURE_RECOVERY",
+    "name": "retry_exhaustion_resume_and_restart_hydration",
+    "status": "PASS",
+    "details": {
+      "failed_status": "FAILED",
+      "fail_attempts": 1,
+      "resumed_status": "COMPLETED",
+      "restarted_hydrated_executions": 0
+    }
+  },
+  {
+    "section": "SECURITY",
+    "name": "path_traversal_zip_slip_symlink",
+    "status": "PASS",
+    "details": {
+      "path_guards": {
+        "dotdot": "PATH_TRAVERSAL_DETECTED",
+        "absolute": "PATH_TRAVERSAL_DETECTED",
+        "backslash": "PATH_TRAVERSAL_DETECTED",
+        "nul_byte": "PATH_TRAVERSAL_DETECTED",
+        "win_reserved": "PATH_TRAVERSAL_DETECTED"
+      },
+      "zip_slip_status": "REJECTED",
+      "symlink_root_rejected": true
+    }
+  },
+  {
+    "section": "SECURITY",
+    "name": "formula_logging_ast_and_idor",
+    "status": "PASS",
+    "details": {
+      "formula_escaped": [
+        "'=CMD|'calc'!A0",
+        "'+1+1",
+        "'-2+3",
+        "'@SUM(A1)"
+      ],
+      "unsafe_ast_hits": [],
+      "idor_blocked": true,
+      "secret_redacted": true
+    }
+  }
+]

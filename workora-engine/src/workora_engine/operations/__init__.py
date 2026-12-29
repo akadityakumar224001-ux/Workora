@@ -27,11 +27,19 @@ from workora_engine.operations.recovery import (
     mark_interrupted_execution_failed,
     scan_incomplete_executions,
 )
+from workora_engine.operations.snapshot import (
+    CoordinatedSnapshotService,
+    SnapshotOperatorAccess,
+    SnapshotOperatorAction,
+    SnapshotOperatorAuthorizer,
+    SnapshotResult,
+)
 
 __all__ = [
     "BACKUP_FORMAT_VERSION",
     "BackupManifest",
     "BackupResult",
+    "CoordinatedSnapshotService",
     "DiagnosticCheck",
     "DiagnosticReport",
     "FailureClass",
@@ -43,6 +51,10 @@ __all__ = [
     "RecoveryReport",
     "RestoreResult",
     "ShutdownCoordinator",
+    "SnapshotOperatorAccess",
+    "SnapshotOperatorAction",
+    "SnapshotOperatorAuthorizer",
+    "SnapshotResult",
     "cleanup_orphaned_temp_resources",
     "create_metadata_backup",
     "diagnose_error",

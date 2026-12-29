@@ -20,7 +20,6 @@ from workora_engine.core.exceptions import (
 )
 from workora_engine.core.logging import LogContext, get_logger
 from workora_engine.core.models import canonical_sha256, utc_now
-from workora_engine.core.security import resolve_safe_path
 from workora_engine.delivery.models import (
     ArtifactRecord,
     ArtifactType,
@@ -56,12 +55,28 @@ from workora_engine.services.reporting.time_and_analytics import (
     filter_rows_by_period,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    assert_registry_context_match,
+)
+from workora_engine.storage.tenant_local import (
+    TenantScopedStorageBackend,
+    resolve_tenant_write_target,
+)
 
 _logger = get_logger("reporting.calculation")
 
 
-def _write_json(storage: LocalStorageBackend, rel_key: str, payload: Any) -> tuple[str, int, str]:
-    target = resolve_safe_path(storage.root_dir, rel_key)
+def _write_json(
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
+    rel_key: str,
+    payload: Any,
+    *,
+    context: TenantExecutionContext | None = None,
+) -> tuple[str, int, str]:
+    target, full_key = resolve_tenant_write_target(
+        storage, rel_key, context=context, label="ReportingCalculationService"
+    )
     target.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(target.parent, 0o700)
     encoded = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=True).encode("utf-8")
@@ -85,7 +100,7 @@ def _write_json(storage: LocalStorageBackend, rel_key: str, payload: Any) -> tup
             f"Failed to write calculation result artifact: {type(exc).__name__}",
             code=ErrorCode.DISK_FULL if exc.errno == 28 else ErrorCode.STORAGE_UNAVAILABLE,
         ) from exc
-    return rel_key, len(encoded), sha
+    return full_key, len(encoded), sha
 
 
 class ReportingCalculationService:
@@ -95,10 +110,22 @@ class ReportingCalculationService:
         self,
         metric_registry: MetricRegistry,
         *,
-        storage: LocalStorageBackend | None = None,
+        storage: LocalStorageBackend | TenantScopedStorageBackend | None = None,
         artifact_registry: ArtifactRegistry | None = None,
     ) -> None:
         self._metrics = metric_registry
+        if storage is not None and isinstance(storage, TenantScopedStorageBackend):
+            assert_registry_context_match(
+                metric_registry.context,
+                storage.context,
+                label="ReportingCalculationService",
+            )
+        if artifact_registry is not None:
+            assert_registry_context_match(
+                metric_registry.context,
+                artifact_registry.context,
+                label="ReportingCalculationService",
+            )
         self._storage = storage
         self._artifacts = artifact_registry
         self._cache: dict[str, CalculationResult] = {}
@@ -468,6 +495,7 @@ class ReportingCalculationService:
                         ),
                         publication_status=PublicationStatus.STAGED,
                         record_count=len(cells),
+                        tenant_id=self._artifacts.tenant_id,
                     )
                 )
 

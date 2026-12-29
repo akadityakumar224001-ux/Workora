@@ -29,7 +29,7 @@ from workora_engine.core.exceptions import (
 )
 from workora_engine.core.logging import LogContext, get_logger, redact_sensitive_data
 from workora_engine.core.models import ExecutionId, FileId, JobId, utc_now
-from workora_engine.core.security import resolve_safe_path, sanitize_filename
+from workora_engine.core.security import sanitize_filename
 from workora_engine.core.status import ExceptionSeverity, JobStatus
 from workora_engine.ingestion.hashing import compute_sha256_file
 from workora_engine.ingestion.models import ValidationResult, WorksheetMetadata
@@ -67,6 +67,14 @@ from workora_engine.services.reporting.readers import (
 )
 from workora_engine.services.reporting.registry import ReportingSourceRegistry
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    require_verified_tenant_context,
+)
+from workora_engine.storage.tenant_local import (
+    TenantScopedStorageBackend,
+    resolve_tenant_write_target,
+)
 
 _logger = get_logger("reporting.ingestion")
 
@@ -95,7 +103,7 @@ def _convert_e3_validation(val: ValidationResult) -> SourceValidationIssue:
 
 
 def _quarantine_file_stream(
-    storage: LocalStorageBackend,
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
     job_id: JobId,
     file_id: FileId,
     source_path: Path,
@@ -105,8 +113,10 @@ def _quarantine_file_stream(
     """Copy a suspicious file into isolated 0o600 quarantine storage (never executed)."""
     if not source_path.exists() or not source_path.is_file() or source_path.is_symlink():
         return None
-    q_key = f"quarantine/{job_id.value}/{file_id.value}.bin"
-    target = resolve_safe_path(storage.root_dir, q_key)
+    q_rel = f"quarantine/{job_id.value}/{file_id.value}.bin"
+    target, q_key = resolve_tenant_write_target(
+        storage, q_rel, label="ReportingIngestionService.quarantine"
+    )
     target.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(target.parent, 0o700)
     tmp_path: Path | None = None
@@ -300,17 +310,31 @@ class ReportingIngestionService:
 
     def __init__(
         self,
-        storage: LocalStorageBackend,
+        storage: LocalStorageBackend | TenantScopedStorageBackend,
         *,
         config: RbiIngestionConfig | None = None,
         registry: ReportingSourceRegistry | None = None,
+        tenant_context: TenantExecutionContext | None = None,
     ) -> None:
         self._storage = storage
         self._config = config if config is not None else RbiIngestionConfig()
         persist_dir = storage.root_dir if self._config.persist_registry else None
-        self._registry = (
-            registry if registry is not None else ReportingSourceRegistry(persist_dir=persist_dir)
-        )
+        if registry is not None:
+            self._registry = registry
+        else:
+            derived = (
+                tenant_context
+                if tenant_context is not None
+                else (
+                    storage.context
+                    if isinstance(storage, TenantScopedStorageBackend)
+                    else None
+                )
+            )
+            self._registry = ReportingSourceRegistry(
+                persist_dir=persist_dir,
+                context=require_verified_tenant_context(derived),
+            )
 
     @property
     def registry(self) -> ReportingSourceRegistry:

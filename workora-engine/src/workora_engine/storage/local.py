@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import tempfile
 from pathlib import Path
 from typing import Final
@@ -16,8 +15,15 @@ from workora_engine.core.exceptions import (
     SecurityError,
 )
 from workora_engine.core.models import ExecutionId, FileId, JobId
-from workora_engine.core.security import resolve_safe_path, validate_identifier
+from workora_engine.core.security import (
+    resolve_safe_path,
+    safe_rmtree_under_root,
+    safe_unlink_under_root,
+    storage_lifecycle_lock,
+    validate_identifier,
+)
 from workora_engine.storage.interfaces import StorageBackend
+from workora_engine.storage.process_guard import acquire_storage_root
 
 _DEFAULT_CHUNK_BYTES: Final[int] = 65_536
 
@@ -35,9 +41,14 @@ class LocalStorageBackend(StorageBackend):
                 "Storage root directory must not be a symlink.",
                 code=ErrorCode.PATH_TRAVERSAL_DETECTED,
             )
-        root_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(root_dir, 0o700)
-        self._root = root_dir.resolve()
+        try:
+            root_dir.mkdir(parents=True, exist_ok=False)
+            created_root = True
+        except FileExistsError:
+            created_root = False
+        if created_root:
+            os.chmod(root_dir, 0o700)
+        self._root = acquire_storage_root(root_dir)
 
     @property
     def root_dir(self) -> Path:
@@ -48,31 +59,32 @@ class LocalStorageBackend(StorageBackend):
 
     def _write_atomic(self, storage_key: str, content: bytes) -> str:
         target = self._safe_target(storage_key)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.chmod(target.parent, 0o700)
-        tmp_path: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                dir=target.parent,
-                prefix=".tmp_",
-                delete=False,
-            ) as tmp_file:
-                tmp_path = Path(tmp_file.name)
-                tmp_file.write(content)
-                tmp_file.flush()
-                os.fsync(tmp_file.fileno())
-            os.chmod(tmp_path, 0o600)
-            os.replace(tmp_path, target)
-            tmp_path = None
-        except OSError as exc:
-            if tmp_path is not None and tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
-            raise InfrastructureError(
-                f"Failed to write local storage object: {type(exc).__name__}",
-                code=ErrorCode.STORAGE_UNAVAILABLE,
-                details={"os_errno": exc.errno},
-            ) from exc
+        with storage_lifecycle_lock(self._root, target):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(target.parent, 0o700)
+            tmp_path: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="wb",
+                    dir=target.parent,
+                    prefix=".tmp_",
+                    delete=False,
+                ) as tmp_file:
+                    tmp_path = Path(tmp_file.name)
+                    tmp_file.write(content)
+                    tmp_file.flush()
+                    os.fsync(tmp_file.fileno())
+                os.chmod(tmp_path, 0o600)
+                os.replace(tmp_path, target)
+                tmp_path = None
+            except OSError as exc:
+                if tmp_path is not None and tmp_path.exists():
+                    safe_unlink_under_root(self._root, tmp_path)
+                raise InfrastructureError(
+                    f"Failed to write local storage object: {type(exc).__name__}",
+                    code=ErrorCode.STORAGE_UNAVAILABLE,
+                    details={"os_errno": exc.errno},
+                ) from exc
         return storage_key
 
     def _read_bytes(self, storage_key: str) -> bytes:
@@ -111,6 +123,24 @@ class LocalStorageBackend(StorageBackend):
         """
         key = f"inputs/{job_id.value}/{file_id.value}.bin"
         target = self._safe_target(key)
+        with storage_lifecycle_lock(self._root, target):
+            return self._stage_input_stream_locked(
+                key,
+                target,
+                source_path,
+                max_bytes=max_bytes,
+                chunk_size=chunk_size,
+            )
+
+    def _stage_input_stream_locked(
+        self,
+        key: str,
+        target: Path,
+        source_path: Path,
+        *,
+        max_bytes: int,
+        chunk_size: int,
+    ) -> tuple[str, str, int]:
         target.parent.mkdir(parents=True, exist_ok=True)
         os.chmod(target.parent, 0o700)
 
@@ -147,14 +177,14 @@ class LocalStorageBackend(StorageBackend):
             tmp_path = None
         except PermissionError as exc:
             if tmp_path is not None and tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+                safe_unlink_under_root(self._root, tmp_path)
             raise InfrastructureError(
                 f"Permission denied while reading input file: {type(exc).__name__}",
                 code=ErrorCode.PERMISSION_DENIED,
             ) from exc
         except OSError as exc:
             if tmp_path is not None and tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+                safe_unlink_under_root(self._root, tmp_path)
             raise InfrastructureError(
                 f"Failed to stage input stream: {type(exc).__name__}",
                 code=ErrorCode.STORAGE_UNAVAILABLE,
@@ -162,7 +192,7 @@ class LocalStorageBackend(StorageBackend):
             ) from exc
         except Exception:
             if tmp_path is not None and tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+                safe_unlink_under_root(self._root, tmp_path)
             raise
 
         return key, digest.hexdigest(), total_bytes
@@ -180,10 +210,14 @@ class LocalStorageBackend(StorageBackend):
     def delete_object(self, storage_key: str) -> bool:
         """Delete a single object inside `root_dir`; return True if removed."""
         target = self._safe_target(storage_key)
-        if target.exists() and target.is_file():
-            target.unlink()
-            return True
-        return False
+        removed, errors = safe_unlink_under_root(self.root_dir, target)
+        if errors:
+            raise SecurityError(
+                "Storage object could not be safely deleted.",
+                code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+                customer_message="Access denied.",
+            )
+        return removed
 
     def retrieve_input(self, storage_key: str) -> bytes:
         return self._read_bytes(storage_key)
@@ -217,11 +251,13 @@ class LocalStorageBackend(StorageBackend):
 
     def delete_temporary(self, job_id: JobId, execution_id: ExecutionId) -> int:
         temp_dir = self._safe_target(f"tmp/{job_id.value}/{execution_id.value}")
-        if not temp_dir.exists():
-            return 0
-        count = sum(1 for item in temp_dir.rglob("*") if item.is_file())
-        shutil.rmtree(temp_dir)
-        return count
+        removed, errors = safe_rmtree_under_root(self._root, temp_dir)
+        if errors:
+            raise InfrastructureError(
+                "Temporary storage cleanup did not complete safely.",
+                code=ErrorCode.STORAGE_UNAVAILABLE,
+            )
+        return removed
 
     def generate_reference(self, storage_key: str, *, ttl_seconds: int = 900) -> str:
         """Return an opaque local reference (not a signed cloud URL)."""

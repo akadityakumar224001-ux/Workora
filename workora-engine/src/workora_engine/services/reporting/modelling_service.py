@@ -13,7 +13,6 @@ from typing import Any
 from workora_engine.core.exceptions import ErrorCode, InfrastructureError
 from workora_engine.core.logging import LogContext, get_logger
 from workora_engine.core.models import ExecutionId, JobId, canonical_sha256, utc_now
-from workora_engine.core.security import resolve_safe_path
 from workora_engine.core.status import ExceptionSeverity
 from workora_engine.delivery.models import (
     ArtifactRecord,
@@ -22,6 +21,14 @@ from workora_engine.delivery.models import (
     PublicationStatus,
 )
 from workora_engine.delivery.registry import ArtifactRegistry
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    require_verified_tenant_context,
+)
+from workora_engine.storage.tenant_local import (
+    TenantScopedStorageBackend,
+    resolve_tenant_write_target,
+)
 from workora_engine.schema.normalisation import normalise_column_name
 from workora_engine.schema.type_inference import column_name_hints_identifier
 from workora_engine.services.reporting.date_and_hierarchies import (
@@ -59,8 +66,16 @@ from workora_engine.storage.local import LocalStorageBackend
 _logger = get_logger("reporting.modelling")
 
 
-def _write_json(storage: LocalStorageBackend, rel_key: str, payload: Any) -> tuple[str, int, str]:
-    target = resolve_safe_path(storage.root_dir, rel_key)
+def _write_json(
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
+    rel_key: str,
+    payload: Any,
+    *,
+    context: TenantExecutionContext | None = None,
+) -> tuple[str, int, str]:
+    target, full_key = resolve_tenant_write_target(
+        storage, rel_key, context=context, label="ReportingModellingService"
+    )
     target.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(target.parent, 0o700)
     encoded = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=True).encode("utf-8")
@@ -84,7 +99,7 @@ def _write_json(storage: LocalStorageBackend, rel_key: str, payload: Any) -> tup
             f"Failed to write RBI-3 model artifact: {type(exc).__name__}",
             code=ErrorCode.DISK_FULL if exc.errno == 28 else ErrorCode.STORAGE_UNAVAILABLE,
         ) from exc
-    return rel_key, len(encoded), sha
+    return full_key, len(encoded), sha
 
 
 class ReportingModellingService:
@@ -92,17 +107,33 @@ class ReportingModellingService:
 
     def __init__(
         self,
-        storage: LocalStorageBackend,
+        storage: LocalStorageBackend | TenantScopedStorageBackend,
         *,
         registry: AnalyticalModelRegistry | None = None,
         artifact_registry: ArtifactRegistry | None = None,
+        tenant_context: TenantExecutionContext | None = None,
     ) -> None:
         self._storage = storage
-        self._registry = (
-            registry
-            if registry is not None
-            else AnalyticalModelRegistry(persist_dir=storage.root_dir)
-        )
+        if registry is not None:
+            self._registry = registry
+        else:
+            derived = (
+                tenant_context
+                if tenant_context is not None
+                else (
+                    artifact_registry.context
+                    if artifact_registry is not None
+                    else (
+                        storage.context
+                        if isinstance(storage, TenantScopedStorageBackend)
+                        else None
+                    )
+                )
+            )
+            self._registry = AnalyticalModelRegistry(
+                persist_dir=storage.root_dir,
+                context=require_verified_tenant_context(derived),
+            )
         self._artifacts = artifact_registry
 
     @property
@@ -447,6 +478,7 @@ class ReportingModellingService:
                         else ArtifactValidationStatus.VALID
                     ),
                     publication_status=PublicationStatus.STAGED,
+                    tenant_id=self._artifacts.tenant_id,
                 )
             )
 

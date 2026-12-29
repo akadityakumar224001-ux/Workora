@@ -73,6 +73,16 @@ from workora_engine.validation import (
     assess_data_quality,
     load_quality_config,
 )
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -149,8 +159,8 @@ def test_scenario_a_and_i_multifile_consolidation_packaging_and_data_verificatio
         encoding="utf-8",
     )
     store = LocalStorageBackend(tmp_path / "ws")
-    meta = LocalMetadataStore(tmp_path / "ws" / "metadata")
-    reg = ArtifactRegistry(tmp_path / "ws" / "registry")
+    meta = LocalMetadataStore(tmp_path / "ws" / "metadata", context=_P181_CTX)
+    reg = ArtifactRegistry(tmp_path / "ws" / "registry", context=_TEST_TENANT_CTX)
 
     res = run_data_processing_pipeline(
         (f1, f2),
@@ -391,7 +401,11 @@ def test_scenario_g_failure_injection_across_every_stage(
 
     handlers = {sid: (_boom if sid is fail_stage else _ok) for sid in StageId}
     orch = PipelineOrchestrator(
-        PipelineConfig(), handlers, storage=store, sleep_fn=lambda _d: None
+        PipelineConfig(),
+        handlers,
+        storage=store,
+        sleep_fn=lambda _d: None,
+        tenant_context=_P181_CTX,
     )
     res = orch.run((sample,))
     assert res.job_record.status is JobStatus.FAILED
@@ -425,8 +439,8 @@ def test_scenario_h_lifecycle_security_and_public_api(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     store = LocalStorageBackend(tmp_path / "ws")
-    meta = LocalMetadataStore(tmp_path / "ws" / "metadata")
-    reg = ArtifactRegistry(tmp_path / "ws" / "registry")
+    meta = LocalMetadataStore(tmp_path / "ws" / "metadata", context=_P181_CTX)
+    reg = ArtifactRegistry(tmp_path / "ws" / "registry", context=_TEST_TENANT_CTX)
     inputs = _base_inputs(with_dedup=False)
 
     r1 = run_data_processing_pipeline(

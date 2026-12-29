@@ -12,6 +12,8 @@ from workora_engine.core.exceptions import InfrastructureError
 from workora_engine.core.models import ExecutionId, JobId, canonical_sha256, utc_now
 from workora_engine.services.document_extraction.dex8_models import DocumentCheckpointRecord
 from workora_engine.storage.interfaces import StorageBackend
+from workora_engine.storage.tenant import tenant_storage_prefix
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,10 +39,13 @@ class DocumentCheckpointStore:
 
     def expected_key(self, job_id: JobId, execution_id: ExecutionId, document_id: str, stage: str) -> str:  # noqa: E501
         safe_name = self._name().replace(".", "_")
-        return (
+        rel = (
             f"tmp/{job_id.value}/{execution_id.value}/"
             f"{self._stage_tag(document_id, stage)}/{safe_name}"
         )
+        if isinstance(self._storage, TenantScopedStorageBackend):
+            return f"{tenant_storage_prefix(self._storage.context.tenant_id)}{rel}"
+        return rel
 
     def save(
         self,

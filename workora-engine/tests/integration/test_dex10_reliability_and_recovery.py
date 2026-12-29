@@ -52,6 +52,16 @@ from workora_engine.services.document_extraction import (
     validate_invoice_record,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _pdf(inv_no: str) -> bytes:
@@ -102,6 +112,7 @@ def test_log_injection_failure_classification_and_retry_exhaustion(tmp_path: Pat
 
     orch = Dex8BatchOrchestrator(
         storage,
+        tenant_context=_P181_CTX,
         config=Dex8BatchConfig(
             max_concurrent_documents=1,
             retry_config=RetryConfig(
@@ -130,9 +141,10 @@ def test_log_injection_failure_classification_and_retry_exhaustion(tmp_path: Pat
 def test_diagnostics_corrupt_checkpoint_corrupt_artifact_and_orphan_cleanup(
     tmp_path: Path,
 ) -> None:
-    storage = LocalStorageBackend(tmp_path / "st")
-    registry = ArtifactRegistry(tmp_path / "reg")
-    orch = Dex8BatchOrchestrator(storage)
+    tenant_storage = TenantScopedStorageBackend(tmp_path / "st", _TEST_TENANT_CTX)
+    storage = tenant_storage.as_isolated_backend()
+    registry = ArtifactRegistry(tmp_path / "reg", context=_TEST_TENANT_CTX)
+    orch = Dex8BatchOrchestrator(storage, tenant_context=_P181_CTX)
     metrics = DexMetricsCollector()
 
     batch = orch.create_batch(
@@ -160,7 +172,11 @@ def test_diagnostics_corrupt_checkpoint_corrupt_artifact_and_orphan_cleanup(
         config=Dex9ExportConfig(formats=(ExportFormat.CSV,)),
     )
     diag_ok = inspect_dex_batch_diagnostics(
-        res, storage=storage, registry=registry, package_id=pkg.package_id
+        res,
+        storage=tenant_storage,
+        context=_TEST_TENANT_CTX,
+        registry=registry,
+        package_id=pkg.package_id,
     )
     assert diag_ok.package_integrity_passed is True
     assert not diag_ok.orphan_staging_dirs
@@ -177,7 +193,11 @@ def test_diagnostics_corrupt_checkpoint_corrupt_artifact_and_orphan_cleanup(
     (orphan / "partial.csv").write_text("half", encoding="utf-8")
 
     diag_bad = inspect_dex_batch_diagnostics(
-        res, storage=storage, registry=registry, package_id=pkg.package_id
+        res,
+        storage=tenant_storage,
+        context=_TEST_TENANT_CTX,
+        registry=registry,
+        package_id=pkg.package_id,
     )
     assert diag_bad.package_integrity_passed is False
     assert any(f["status"] == "CORRUPTED" for f in diag_bad.checkpoint_findings)
@@ -185,15 +205,16 @@ def test_diagnostics_corrupt_checkpoint_corrupt_artifact_and_orphan_cleanup(
     assert ".dex9_stage_orphan" in diag_bad.orphan_staging_dirs
 
     # Dry-run deletes 0, live cleanup removes orphan cleanly!
-    dry = scan_and_clean_orphan_staging(storage, dry_run=True)
+    dry = scan_and_clean_orphan_staging(tenant_storage, context=_TEST_TENANT_CTX, dry_run=True)
     assert dry.deleted_count == 0 and orphan.exists()
-    live = scan_and_clean_orphan_staging(storage, dry_run=False)
+    live = scan_and_clean_orphan_staging(tenant_storage, context=_TEST_TENANT_CTX, dry_run=False)
     assert live.deleted_count == 1 and not orphan.exists()
 
 
 def test_disk_full_staging_cleanup_shutdown_guard_and_backup_restore(tmp_path: Path) -> None:
-    storage = LocalStorageBackend(tmp_path / "st")
-    registry = ArtifactRegistry(tmp_path / "reg")
+    tenant_storage = TenantScopedStorageBackend(tmp_path / "st", _TEST_TENANT_CTX)
+    storage = tenant_storage.as_isolated_backend()
+    registry = ArtifactRegistry(tmp_path / "reg", context=_TEST_TENANT_CTX)
     rec = _make_record()
     rep = validate_invoice_record(rec, reference_today=date(2026, 3, 1))
 
@@ -209,11 +230,15 @@ def test_disk_full_staging_cleanup_shutdown_guard_and_backup_restore(tmp_path: P
                 config=Dex9ExportConfig(formats=(ExportFormat.CSV,)),
             )
     assert exc_info.value.code is ErrorCode.DISK_FULL
-    assert scan_and_clean_orphan_staging(storage, dry_run=True).found_paths == ()
+    assert (
+        scan_and_clean_orphan_staging(tenant_storage, context=_TEST_TENANT_CTX, dry_run=True)
+        .found_paths
+        == ()
+    )
     assert len(registry.list_packages()) == 0
 
     # Shutdown guard cancels active batch & blocks new batch registration!
-    orch = Dex8BatchOrchestrator(storage)
+    orch = Dex8BatchOrchestrator(storage, tenant_context=_P181_CTX)
     b = orch.create_batch(
         (BatchDocumentInput("s1.pdf", _pdf("INV-5")),),
         customer_id="c1",

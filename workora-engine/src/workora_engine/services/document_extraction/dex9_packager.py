@@ -14,12 +14,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import tempfile
 import zipfile
 from collections.abc import Sequence
+from dataclasses import asdict, is_dataclass
+from enum import Enum
 from pathlib import Path
+from typing import Any, cast
 
+from workora_engine.core.security import safe_rmtree_under_root
 from workora_engine.core.exceptions import (
     ErrorCode,
     InfrastructureError,
@@ -27,7 +30,7 @@ from workora_engine.core.exceptions import (
     SecurityError,
 )
 from workora_engine.core.logging import LogContext, get_logger
-from workora_engine.core.models import ExecutionId, JobId, utc_now
+from workora_engine.core.models import ExecutionId, JobId, canonical_sha256, utc_now
 from workora_engine.core.version import ENGINE_VERSION
 from workora_engine.delivery.models import (
     ArtifactRecord,
@@ -42,6 +45,7 @@ from workora_engine.delivery.packager import (
     compute_content_tree_hash,
 )
 from workora_engine.delivery.registry import ArtifactRegistry
+from workora_engine.delivery.service import DeliveryService, _delivery_identity
 from workora_engine.services.document_extraction.dex9_consolidation import consolidate_documents
 from workora_engine.services.document_extraction.dex9_models import (
     DATA_DICTIONARY_COLUMNS,
@@ -72,8 +76,35 @@ from workora_engine.services.document_extraction.dex9_writers import (
     write_multisheet_xlsx,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant_local import require_isolated_local_storage
 
 _logger = get_logger("services.document_extraction.dex9_packager")
+
+
+def _stable_identity_value(value: object) -> object:
+    """Convert DEX9 input dataclasses into deterministic JSON-compatible values."""
+    if is_dataclass(value):
+        return _stable_identity_value(asdict(cast(Any, value)))
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, dict):
+        stable_items = []
+        for key, item in sorted(value.items()):
+            normalized_key = str(key).lower()
+            if normalized_key.endswith("_at") or normalized_key.endswith("_timestamp"):
+                continue
+            if normalized_key == "timestamp":
+                continue
+            stable_items.append((str(key), _stable_identity_value(item)))
+        return dict(stable_items)
+    if isinstance(value, (list, tuple)):
+        return [_stable_identity_value(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        items = [_stable_identity_value(item) for item in value]
+        return sorted(items, key=lambda item: json.dumps(item, sort_keys=True, default=str))
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
 
 
 def _det_artifact_id(pkg_id: str, rel_name: str, sha: str) -> str:
@@ -177,14 +208,28 @@ def package_and_publish_dex9(
     configuration_version: str = "dex9.config.v1",
 ) -> Dex9DeliveryResult:
     """Consolidate, write, verify, and atomically publish a versioned DEX-9 delivery package."""
+    root = require_isolated_local_storage(storage, label="dex9_packager")
+    if not registry.context.verified_by_auth_layer:
+        raise SecurityError(
+            "DEX9 package delivery requires a verified tenant registry context.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied.",
+        )
+    if not registry.is_persistent:
+        raise SecurityError(
+            "DEX9 delivery requires a persistent tenant-scoped artifact registry.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied.",
+        )
+    delivery_service = DeliveryService(storage, registry)
     active_cfg = config if config is not None else Dex9ExportConfig()
     bundle = consolidate_documents(inputs, active_cfg)
     batch_ids = tuple(sorted({i.batch_id for i in inputs}))
 
-    # Stage inside isolated local directory; clean on ANY error!
-    stage_dir = Path(
-        tempfile.mkdtemp(dir=storage.root_dir, prefix=".dex9_stage_")
-    )
+    # Build under ordinary temporary storage; DeliveryService moves it under journal ownership.
+    preparation_root = root / "tmp" / job_id.value / execution_id.value / "dex9_preparation"
+    preparation_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stage_dir = Path(tempfile.mkdtemp(dir=preparation_root, prefix="stage_"))
     os.chmod(stage_dir, 0o700)
     try:
         written: list[Dex9WrittenFile] = []
@@ -319,14 +364,87 @@ def package_and_publish_dex9(
             [(f.relative_name, f.sha256, f.size_bytes) for f in written]
         )
 
-        # Check idempotent reuse or allocate next immutable version_number.
         existing_pkgs = registry.list_packages(job_id=job_id.value)
+        identity_entries = [
+            {
+                "storage_key": f"dex9-input/{item.batch_id}/{item.document_id}",
+                "logical_name": f"{item.processing_status}:{item.extraction_method_summary}",
+                "size_bytes": item.pages_processed,
+                "sha256": hashlib.sha256(
+                    json.dumps(
+                        _stable_identity_value({
+                            "source_sha256": item.source_sha256,
+                            "failure_reason": item.failure_reason,
+                            "canonical_record": (
+                                item.canonical_record
+                                if item.canonical_record is not None
+                                else None
+                            ),
+                            "validation_report": (
+                                item.validation_report
+                                if item.validation_report is not None
+                                else None
+                            ),
+                            "review_case": (
+                                item.review_case if item.review_case is not None else None
+                            ),
+                        }),
+                        sort_keys=True,
+                        separators=(",", ":"),
+                        default=str,
+                    ).encode()
+                ).hexdigest(),
+            }
+            for item in inputs
+        ]
+        config_fingerprint = canonical_sha256(
+            {"dex9_config": asdict(active_cfg), "configuration_version": configuration_version}
+        )
+        pkg_id = ""
+        parent_package_id: str | None = None
+        for candidate in reversed(existing_pkgs):
+            if candidate.execution_id != execution_id.value:
+                continue
+            candidate_id = _delivery_identity(
+                tenant_id=registry.tenant_id,
+                job_id=job_id.value,
+                execution_id=execution_id.value,
+                reason=active_cfg.delivery_reason,
+                config_fingerprint=config_fingerprint,
+                explicit_parent_package_id=candidate.parent_package_id,
+                source_entries=identity_entries,
+            )
+            if candidate_id == candidate.package_id:
+                pkg_id = candidate_id
+                parent_package_id = candidate.parent_package_id
+                break
+        if not pkg_id:
+            parent_package_id = existing_pkgs[-1].package_id if existing_pkgs else None
+            pkg_id = _delivery_identity(
+                tenant_id=registry.tenant_id,
+                job_id=job_id.value,
+                execution_id=execution_id.value,
+                reason=active_cfg.delivery_reason,
+                config_fingerprint=config_fingerprint,
+                explicit_parent_package_id=parent_package_id,
+                source_entries=identity_entries,
+            )
+
+        # Check idempotent reuse or allocate next immutable version_number.
         for ep in existing_pkgs:
             if (
                 ep.execution_id == execution_id.value
-                and ep.content_tree_sha256 == content_hash
+                and ep.package_id == pkg_id
                 and ep.publication_status is PublicationStatus.PUBLISHED
             ):
+                completed_package, completed_artifacts = delivery_service.ensure_completed_delivery(
+                    ep.package_id
+                )
+                if completed_package != ep:
+                    raise ProcessingError(
+                        "DEX9 registry package differs from its completed delivery journal.",
+                        code=ErrorCode.OUTPUT_VALIDATION_ERROR,
+                    )
                 m_bytes = storage.retrieve_intermediate(ep.manifest_key)
                 m_dict = json.loads(m_bytes.decode("utf-8"))
                 reused_manifest = Dex9PackageManifest(
@@ -352,8 +470,6 @@ def package_and_publish_dex9(
                     provenance_refs=tuple(str(x) for x in m_dict["provenance_refs"]),
                     content_tree_sha256=str(m_dict["content_tree_sha256"]),
                 )
-                arts_raw = [registry.get_artifact(aid) for aid in ep.artifact_ids]
-                arts = tuple(a for a in arts_raw if a is not None)
                 return Dex9DeliveryResult(
                     package_id=ep.package_id,
                     package_version=ep.package_version,
@@ -364,7 +480,7 @@ def package_and_publish_dex9(
                     directory_key=ep.directory_key or "",
                     zip_key=ep.zip_key,
                     zip_sha256=ep.zip_sha256,
-                    artifact_records=arts,
+                    artifact_records=completed_artifacts,
                     verification_passed=True,
                     verification_checks=(
                         Dex9VerificationCheck("idempotent_reuse", True, "Matched published package."),  # noqa: E501
@@ -375,10 +491,6 @@ def package_and_publish_dex9(
 
         version_num = max((p.version_number for p in existing_pkgs), default=0) + 1
         pkg_ver = f"v{version_num}"
-        pkg_id = (
-            f"pkg_{hashlib.sha256(f'{job_id.value}:{execution_id.value}:{pkg_ver}:{content_hash}'.encode()).hexdigest()[:20]}"  # noqa: E501
-        )
-
         # Pre-publication integrity & relationship checks!
         v_checks = _verify_relationships_and_roundtrip(bundle)
         for wf in written:
@@ -465,8 +577,8 @@ def package_and_publish_dex9(
         os.chmod(manifest_path, 0o600)
         manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
 
-        # Publish artifacts atomically into LocalStorageBackend (versioned folder — never overwrite!).  # noqa: E501
-        dir_key = f"outputs/{job_id.value}/{execution_id.value}/dex9_{pkg_ver}"
+        # DEX9 produces staged files; DeliveryService owns destination publication and metadata.
+        dir_key = f"deliveries/{job_id.value}/{pkg_id}/{pkg_ver}/package"
         art_records: list[ArtifactRecord] = []
         zip_inputs: list[tuple[str, Path]] = [
             ("README.txt", readme_path),
@@ -475,10 +587,9 @@ def package_and_publish_dex9(
         total_size = len(manifest_bytes) + len(readme_txt.encode("utf-8"))
 
         for wf in written:
-            flat_name = f"dex9_{pkg_ver}_" + wf.relative_name.replace("/", "_").replace(".", "_")
-            stored_key = storage.publish_output(job_id, execution_id, flat_name, wf.path.read_bytes())  # noqa: E501
             total_size += wf.size_bytes
             zip_inputs.append((wf.relative_name, wf.path))
+            stored_key = f"{dir_key}/{wf.relative_name}"
             a_rec = ArtifactRecord(
                 artifact_id=_det_artifact_id(pkg_id, wf.relative_name, wf.sha256),
                 execution_id=execution_id.value,
@@ -500,25 +611,26 @@ def package_and_publish_dex9(
                 publication_status=PublicationStatus.PUBLISHED,
                 version_reason=active_cfg.version_reason,
                 record_count=wf.record_count,
+                tenant_id=registry.tenant_id,
             )
-            registry.register_artifact(a_rec)
             art_records.append(a_rec)
 
-        manifest_key = storage.publish_output(
-            job_id, execution_id, f"dex9_{pkg_ver}_manifest_json", manifest_bytes
-        )
-        readme_key = storage.publish_output(
-            job_id, execution_id, f"dex9_{pkg_ver}_readme_txt", readme_txt.encode("utf-8")
-        )
+        manifest_key = f"deliveries/{job_id.value}/{pkg_id}/{pkg_ver}/DELIVERY_MANIFEST.json"
+        readme_key = f"deliveries/{job_id.value}/{pkg_id}/{pkg_ver}/README.txt"
+        target_destinations = {
+            item.relative_name: f"{dir_key}/{item.relative_name}" for item in written
+        }
+        target_destinations["DELIVERY_MANIFEST.json"] = manifest_key
+        target_destinations["README.txt"] = readme_key
 
         zip_key: str | None = None
         zip_sha: str | None = None
         if active_cfg.include_zip_package:
             zip_path = stage_dir / f"{pkg_id}_{pkg_ver}.zip"
             zip_sha, zip_size = _build_deterministic_zip(stage_dir, zip_inputs, zip_path)
-            zip_key = storage.publish_output(
-                job_id, execution_id, f"dex9_{pkg_ver}_package_zip", zip_path.read_bytes()
-            )
+            zip_key = f"deliveries/{job_id.value}/{pkg_id}/{pkg_ver}/{zip_path.name}"
+            target_destinations[zip_path.name] = zip_key
+            total_size += zip_size
             v_checks.append(
                 Dex9VerificationCheck(
                     "zip_archive_integrity",
@@ -535,7 +647,7 @@ def package_and_publish_dex9(
             execution_id=execution_id.value,
             delivery_reason=active_cfg.delivery_reason,
             version_reason=active_cfg.version_reason,
-            parent_package_id=existing_pkgs[-1].package_id if existing_pkgs else None,
+            parent_package_id=parent_package_id,
             replaced_by_package_id=None,
             directory_key=dir_key,
             zip_key=zip_key,
@@ -548,8 +660,17 @@ def package_and_publish_dex9(
             artifact_ids=tuple(a.artifact_id for a in art_records),
             publication_status=PublicationStatus.PUBLISHED,
             created_at=utc_now(),
+            tenant_id=registry.tenant_id,
         )
-        registry.register_package(pkg_record)
+        delivery_service.publish_prepared_package(
+            staging_dir=stage_dir,
+            delivery_reason=active_cfg.delivery_reason,
+            config_fingerprint=config_fingerprint,
+            identity_entries=identity_entries,
+            target_destinations=target_destinations,
+            artifacts=art_records,
+            package=pkg_record,
+        )
 
         _logger.info(
             "DEX-9 delivery package published.",
@@ -582,8 +703,7 @@ def package_and_publish_dex9(
             warnings=bundle.warnings,
         )
     finally:
-        # Always remove staging directory (zero orphaned partial outputs!).
-        shutil.rmtree(stage_dir, ignore_errors=True)
+        safe_rmtree_under_root(root, stage_dir)
 
 
 def retrieve_verified_artifact(
@@ -594,6 +714,7 @@ def retrieve_verified_artifact(
     storage: LocalStorageBackend,
 ) -> bytes:
     """Safely retrieve an artifact strictly by ID (no arbitrary path) & verify SHA-256."""
+    require_isolated_local_storage(storage, label="dex9_retrieve_artifact")
     pkg = registry.get_package(package_id)
     if pkg is None:
         raise ProcessingError(

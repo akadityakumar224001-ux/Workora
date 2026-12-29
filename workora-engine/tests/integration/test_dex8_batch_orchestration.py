@@ -39,6 +39,12 @@ from workora_engine.services.document_extraction import (
 )
 from workora_engine.storage.local import LocalStorageBackend
 
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
 
 def _valid_invoice_pdf(inv_no: str = "INV-2026-001", total: str = "120.00") -> bytes:
     p1 = (
@@ -73,6 +79,7 @@ def test_partial_batch_acceptance_review_cases_artifacts_and_isolation(tmp_path:
     sup = AuthenticatedReviewer("sup_1", ReviewRole.REVIEW_SUPERVISOR, "cust_a")
     orch = Dex8BatchOrchestrator(
         storage,
+        tenant_context=_P181_CTX,
         config=Dex8BatchConfig(
             max_concurrent_documents=2,
             enable_review_cases=True,
@@ -163,7 +170,11 @@ def test_failure_isolation_selective_retry_and_checkpoint_resume(tmp_path: Path)
         ),
     )
     orch = Dex8BatchOrchestrator(
-        storage, config=cfg, sleep_fn=sleep_calls.append, stage_hook=_hook
+        storage,
+        tenant_context=_P181_CTX,
+        config=cfg,
+        sleep_fn=sleep_calls.append,
+        stage_hook=_hook,
     )
     batch = orch.create_batch(
         (
@@ -240,7 +251,7 @@ def test_checkpoint_integrity_tamper_drift_and_cancellation(tmp_path: Path) -> N
     ).valid is False
 
     # Graceful cancellation before execution marks batch CANCELLED & blocks schedule.
-    orch = Dex8BatchOrchestrator(storage)
+    orch = Dex8BatchOrchestrator(storage, tenant_context=_P181_CTX)
     b = orch.create_batch(
         (BatchDocumentInput("a.pdf", _valid_invoice_pdf("INV-9")),),
         customer_id="cust_a",
@@ -256,6 +267,7 @@ def test_checkpoint_integrity_tamper_drift_and_cancellation(tmp_path: Path) -> N
     # Batch limits enforced & duplicate policy SKIP_DUPLICATE.
     orch_lim = Dex8BatchOrchestrator(
         storage,
+        tenant_context=_P181_CTX,
         config=Dex8BatchConfig(
             max_batch_documents=2, duplicate_policy=Dex8DuplicatePolicy.SKIP_DUPLICATE
         ),

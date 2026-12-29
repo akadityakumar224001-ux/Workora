@@ -3,19 +3,51 @@
 from __future__ import annotations
 
 import json
-import shutil
 import signal
 import threading
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from workora_engine.core.exceptions import ErrorCode, SecurityError
 from workora_engine.core.models import ExecutionId, JobId, canonical_sha256, utc_now
+from workora_engine.core.security import safe_rmtree_under_root, storage_lifecycle_lock
 from workora_engine.core.status import JobStatus, TERMINAL_JOB_STATUSES, validate_transition
 from workora_engine.delivery.models import CleanupAction, CleanupReport
 from workora_engine.operations.models import IncompleteExecutionFinding, RecoveryReport
 from workora_engine.storage.local import LocalStorageBackend
 from workora_engine.storage.metadata import LocalMetadataStore
+from workora_engine.storage.tenant import assert_registry_context_match
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
+
+
+def _effective_storage_root(
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
+    *,
+    metadata_store: LocalMetadataStore | None = None,
+) -> Any:
+    if isinstance(storage, TenantScopedStorageBackend):
+        if metadata_store is not None:
+            assert_registry_context_match(
+                metadata_store.context, storage.context, label="recovery"
+            )
+        root = storage.tenant_root_dir
+    else:
+        root = storage.root_dir
+        if (root / "tenants").exists():
+            raise SecurityError(
+                "Generic shared storage root containing tenant partitions is rejected; "
+                "use TenantScopedStorageBackend or as_isolated_backend().",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="Access denied.",
+            )
+    if root.is_symlink():
+        raise SecurityError(
+            "Effective storage root must not be a symlink.",
+            code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+            customer_message="Access denied.",
+        )
+    return root
 
 
 class ShutdownCoordinator:
@@ -65,13 +97,14 @@ class ShutdownCoordinator:
 
 
 def scan_incomplete_executions(
-    storage: LocalStorageBackend,
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
     metadata_store: LocalMetadataStore,
     *,
     active_execution_ids: frozenset[str] = frozenset(),
     stale_temp_hours: int = 24,
 ) -> RecoveryReport:
     """Detect interrupted non-terminal executions and orphaned temp dirs without mutating state."""
+    eff_root = _effective_storage_root(storage, metadata_store=metadata_store)
     jobs = metadata_store.list_jobs()
     findings: list[IncompleteExecutionFinding] = []
     recs: list[str] = []
@@ -82,7 +115,7 @@ def scan_incomplete_executions(
         if job.execution_id.value in active_execution_ids:
             continue
 
-        exec_tmp = storage.root_dir / "tmp" / job.job_id.value / job.execution_id.value
+        exec_tmp = eff_root / "tmp" / job.job_id.value / job.execution_id.value
         verified_keys: list[str] = []
         corrupt_keys: list[str] = []
         last_verified_stage: str | None = None
@@ -90,7 +123,7 @@ def scan_incomplete_executions(
             for cp_file in sorted(exec_tmp.rglob("checkpoint_*_json")):
                 if cp_file.is_symlink() or not cp_file.is_file():
                     continue
-                rel = cp_file.relative_to(storage.root_dir).as_posix()
+                rel = cp_file.relative_to(eff_root).as_posix()
                 try:
                     raw = json.loads(cp_file.read_text(encoding="utf-8"))
                     if canonical_sha256(raw["payload"]) != raw["payload_sha256"]:
@@ -141,7 +174,7 @@ def scan_incomplete_executions(
 
     known_exec_ids = {j.execution_id.value for j in jobs} | set(active_execution_ids)
     orphaned: list[str] = []
-    tmp_root = storage.root_dir / "tmp"
+    tmp_root = eff_root / "tmp"
     cutoff = utc_now() - timedelta(hours=stale_temp_hours)
     if tmp_root.exists() and not tmp_root.is_symlink():
         for job_dir in sorted(tmp_root.iterdir()):
@@ -153,7 +186,7 @@ def scan_incomplete_executions(
                 mtime = datetime.fromtimestamp(exec_dir.stat().st_mtime, tz=cutoff.tzinfo)
                 if exec_dir.name not in known_exec_ids or mtime < cutoff:
                     if exec_dir.name not in active_execution_ids:
-                        orphaned.append(exec_dir.relative_to(storage.root_dir).as_posix())
+                        orphaned.append(exec_dir.relative_to(eff_root).as_posix())
 
     if findings:
         recs.append(f"Review {len(findings)} incomplete execution(s) before retrying.")
@@ -196,7 +229,27 @@ def mark_interrupted_execution_failed(
 
 
 def cleanup_orphaned_temp_resources(
-    storage: LocalStorageBackend,
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
+    *,
+    active_execution_ids: frozenset[str] = frozenset(),
+    retention_hours: int = 24,
+    dry_run: bool = True,
+    now: datetime | None = None,
+) -> CleanupReport:
+    """Serialize orphan cleanup with delivery publication and journal recovery."""
+    eff_root = _effective_storage_root(storage)
+    with storage_lifecycle_lock(eff_root, eff_root / "delivery_journal" / "_root_lock"):
+        return _cleanup_orphaned_temp_resources(
+            storage,
+            active_execution_ids=active_execution_ids,
+            retention_hours=retention_hours,
+            dry_run=dry_run,
+            now=now,
+        )
+
+
+def _cleanup_orphaned_temp_resources(
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
     *,
     active_execution_ids: frozenset[str] = frozenset(),
     retention_hours: int = 24,
@@ -206,7 +259,8 @@ def cleanup_orphaned_temp_resources(
     """Safely remove orphaned/expired dirs strictly inside <workspace>/tmp/ (no symlink follow)."""
     ref_now = now if now is not None else utc_now()
     cutoff = ref_now - timedelta(hours=retention_hours)
-    tmp_root = storage.root_dir / "tmp"
+    eff_root = _effective_storage_root(storage)
+    tmp_root = eff_root / "tmp"
     actions: list[CleanupAction] = []
     removed = 0
     skipped = 0
@@ -228,7 +282,7 @@ def cleanup_orphaned_temp_resources(
                     CleanupAction(
                         "TEMP_DIR",
                         exec_dir.name,
-                        exec_dir.relative_to(storage.root_dir).as_posix(),
+                        exec_dir.relative_to(eff_root).as_posix(),
                         "SKIP_SYMLINK",
                         "Refusing to traverse or delete symbolic link.",
                     )
@@ -240,7 +294,7 @@ def cleanup_orphaned_temp_resources(
             if not resolved_exec.is_relative_to(resolved_tmp):
                 skipped += 1
                 continue
-            rel = exec_dir.relative_to(storage.root_dir).as_posix()
+            rel = exec_dir.relative_to(eff_root).as_posix()
             if exec_dir.name in active_execution_ids:
                 skipped += 1
                 actions.append(
@@ -250,6 +304,19 @@ def cleanup_orphaned_temp_resources(
                         rel,
                         "SKIP_ACTIVE_EXECUTION",
                         "Execution is currently active.",
+                    )
+                )
+                continue
+            delivery_stage = exec_dir / "delivery_staging"
+            if delivery_stage.exists() or delivery_stage.is_symlink():
+                skipped += 1
+                actions.append(
+                    CleanupAction(
+                        "TEMP_DIR",
+                        exec_dir.name,
+                        rel,
+                        "SKIP_DELIVERY_RECOVERY",
+                        "Execution contains delivery staging reserved for journal recovery.",
                     )
                 )
                 continue
@@ -264,8 +331,25 @@ def cleanup_orphaned_temp_resources(
                 )
                 continue
             try:
-                sz = sum(p.stat().st_size for p in exec_dir.rglob("*") if p.is_file())
-                shutil.rmtree(exec_dir)
+                sz = sum(
+                    p.stat().st_size
+                    for p in exec_dir.rglob("*")
+                    if p.is_file() and not p.is_symlink()
+                )
+                _cnt, del_errs = safe_rmtree_under_root(eff_root, exec_dir)
+                if del_errs:
+                    failed += 1
+                    actions.append(
+                        CleanupAction(
+                            "TEMP_DIR",
+                            exec_dir.name,
+                            rel,
+                            "DELETE_FAILED",
+                            "Cleanup failed under descriptor-relative validation.",
+                            succeeded=False,
+                        )
+                    )
+                    continue
                 removed += 1
                 reclaimed += sz
                 actions.append(

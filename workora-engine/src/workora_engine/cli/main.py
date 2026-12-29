@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TextIO
 
 from workora_engine.core.config import load_app_config, load_engine_config
-from workora_engine.core.exceptions import ErrorCode, ProcessingError, WorkoraError
+from workora_engine.core.exceptions import ErrorCode, ProcessingError, SecurityError, WorkoraError
 from workora_engine.core.logging import configure_logging
 from workora_engine.core.models import canonical_sha256
 from workora_engine.core.status import ALLOWED_JOB_TRANSITIONS, TERMINAL_JOB_STATUSES
@@ -55,7 +55,12 @@ from workora_engine.services.data_processing import (
     publish_reconciliation_outputs,
     reconcile_datasets,
 )
-from workora_engine.storage import LocalMetadataStore, LocalStorageBackend
+from workora_engine.storage import (
+    LocalMetadataStore,
+    TenantExecutionContext,
+    TenantScopedStorageBackend,
+    require_verified_tenant_context,
+)
 from workora_engine.validation import assess_data_quality, load_quality_config
 
 
@@ -231,11 +236,27 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _require_cli_tenant_storage(
+    workspace: Path,
+    tenant_context: TenantExecutionContext | None,
+) -> tuple[TenantScopedStorageBackend, TenantExecutionContext]:
+    """Require a verified tenant execution context for every CLI storage/artifact command."""
+    if tenant_context is None:
+        raise SecurityError(
+            "Verified tenant execution context is required for this CLI command.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied: missing verified tenant context.",
+        )
+    ctx = require_verified_tenant_context(tenant_context)
+    return TenantScopedStorageBackend(workspace, ctx), ctx
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
+    tenant_context: TenantExecutionContext | None = None,
 ) -> int:
     """Execute the CLI and return a POSIX exit code."""
     out = stdout if stdout is not None else sys.stdout
@@ -297,11 +318,21 @@ def main(
 
         if args.command == "ingest":
             app_config = load_app_config(args.engine, args.limits)
-            ingestion_result = ingest_files(
-                args.files,
-                limits=app_config.limits,
-                workspace_dir=args.workspace,
-            )
+            if args.workspace is not None:
+                tenant_store, ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+                ingestion_result = ingest_files(
+                    args.files,
+                    limits=app_config.limits,
+                    storage=tenant_store.as_isolated_backend(),
+                    tenant_context=ctx,
+                )
+            else:
+                ctx = require_verified_tenant_context(tenant_context)
+                ingestion_result = ingest_files(
+                    args.files,
+                    limits=app_config.limits,
+                    tenant_context=ctx,
+                )
             summary = ingestion_result.to_summary_dict(include_diagnostics=False)
             out.write(json.dumps(summary, indent=2) + "\n")
             return 0 if ingestion_result.all_files_accepted else 1
@@ -313,7 +344,8 @@ def main(
             prof_cfg = (
                 load_profiling_config(args.profiling) if args.profiling is not None else None
             )
-            storage = LocalStorageBackend(args.workspace)
+            tenant_store, _ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
             ing_res = ingest_files(args.files, limits=app_config.limits, storage=storage)
             if not ing_res.all_files_accepted:
                 out.write(
@@ -357,7 +389,8 @@ def main(
 
         if args.command == "deduplicate":
             dedup_cfg = load_deduplication_config(args.config)
-            storage = LocalStorageBackend(args.workspace)
+            tenant_store, _ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
             file_sha, _ = compute_sha256_file(args.input_csv)
             records = load_source_records_from_csv(
                 args.input_csv,
@@ -376,7 +409,8 @@ def main(
 
         if args.command == "reconcile":
             recon_cfg = load_reconciliation_config(args.config)
-            storage = LocalStorageBackend(args.workspace)
+            tenant_store, _ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
             sha_a, _ = compute_sha256_file(args.source_a)
             sha_b, _ = compute_sha256_file(args.source_b)
             recs_a = load_source_records_from_csv(
@@ -403,7 +437,8 @@ def main(
 
         if args.command == "assess-quality":
             q_cfg = load_quality_config(args.config)
-            storage = LocalStorageBackend(args.workspace)
+            tenant_store, _ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
             file_sha, _ = compute_sha256_file(args.input_csv)
             ds_id = args.dataset_id if args.dataset_id is not None else args.input_csv.stem
             records = load_source_records_from_csv(
@@ -445,8 +480,9 @@ def main(
                 reconciliation_source_b_csv=args.source_b,
                 dataset_id=args.dataset_id,
             )
-            storage = LocalStorageBackend(args.workspace)
-            metadata = LocalMetadataStore(args.workspace / "metadata")
+            tenant_store, ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
+            metadata = LocalMetadataStore(tenant_store.tenant_root_dir / "metadata", context=ctx)
             pipe_res = run_data_processing_pipeline(
                 args.files,
                 p_inputs,
@@ -469,8 +505,9 @@ def main(
                     f"Invalid delivery reason: {args.reason!r}",
                     code=ErrorCode.CONFIGURATION_ERROR,
                 ) from exc
-            storage = LocalStorageBackend(args.workspace)
-            registry = ArtifactRegistry(args.workspace / "registry")
+            tenant_store, ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
+            registry = ArtifactRegistry(tenant_store.tenant_root_dir / "registry", context=ctx)
             svc = DeliveryService(storage, registry, d_cfg)
             pkg_res = svc.build_and_publish_from_manifest(
                 args.manifest_key,
@@ -494,8 +531,9 @@ def main(
             return 0 if diag.overall_status.value in {"HEALTHY", "WARNING"} else 1
 
         if args.command == "recover-scan":
-            storage = LocalStorageBackend(args.workspace)
-            metadata = LocalMetadataStore(args.workspace / "metadata")
+            tenant_store, ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
+            metadata = LocalMetadataStore(tenant_store.tenant_root_dir / "metadata", context=ctx)
             r_rep = scan_incomplete_executions(
                 storage, metadata, stale_temp_hours=args.stale_hours
             )
@@ -503,7 +541,8 @@ def main(
             return 0
 
         if args.command == "cleanup-orphans":
-            storage = LocalStorageBackend(args.workspace)
+            tenant_store, _ctx = _require_cli_tenant_storage(args.workspace, tenant_context)
+            storage = tenant_store.as_isolated_backend()
             cln_rep = cleanup_orphaned_temp_resources(
                 storage,
                 retention_hours=args.retention_hours,
@@ -514,7 +553,10 @@ def main(
 
         if args.command == "backup-metadata":
             b_res = create_metadata_backup(
-                args.workspace, args.backup_dir, label=args.label
+                args.workspace,
+                args.backup_dir,
+                label=args.label,
+                tenant_context=tenant_context,
             )
             out.write(json.dumps(b_res.to_dict(), indent=2) + "\n")
             return 0 if b_res.verified else 1
@@ -524,6 +566,7 @@ def main(
                 args.backup,
                 args.workspace,
                 allow_overwrite_newer=args.allow_overwrite_newer,
+                tenant_context=tenant_context,
             )
             out.write(json.dumps(rst_res.to_dict(), indent=2) + "\n")
             return 0

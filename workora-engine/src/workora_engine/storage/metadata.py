@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from workora_engine.core.exceptions import ErrorCode, InfrastructureError, SecurityError
+from workora_engine.core.exceptions import ErrorCode, InfrastructureError
 from workora_engine.core.models import (
     ExecutionId,
     InputFileRef,
@@ -25,6 +25,12 @@ from workora_engine.core.security import resolve_safe_path, validate_identifier
 from workora_engine.core.status import JobStatus, QualityStatus, ServiceCode
 from workora_engine.core.version import ENGINE_VERSION
 from workora_engine.storage.interfaces import MetadataStore
+from workora_engine.storage.tenant import (
+    HydrationStatus,
+    TenantExecutionContext,
+    log_degraded_hydration,
+    resolve_tenant_registry_root,
+)
 
 
 def _serialize_job(job: JobRecord) -> dict[str, Any]:
@@ -165,23 +171,35 @@ class LocalMetadataStore(MetadataStore):
     remains scoped for Milestone E9.
     """
 
-    def __init__(self, persist_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        persist_dir: Path | None = None,
+        *,
+        context: TenantExecutionContext,
+    ) -> None:
         self._lock = threading.RLock()
         self._jobs: dict[tuple[str, str], JobRecord] = {}
         self._latest_exec_by_job: dict[str, str] = {}
         self._transitions: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self._fingerprints: dict[str, list[tuple[str, str]]] = {}
-        self._persist_root: Path | None = None
-        if persist_dir is not None:
-            if persist_dir.exists() and persist_dir.is_symlink():
-                raise SecurityError(
-                    "Metadata directory must not be a symlink.",
-                    code=ErrorCode.PATH_TRAVERSAL_DETECTED,
-                )
-            persist_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(persist_dir, 0o700)
-            self._persist_root = persist_dir.resolve()
+        self._hydration_status = HydrationStatus()
+        self._context, self._persist_root = resolve_tenant_registry_root(
+            persist_dir, context, label="LocalMetadataStore"
+        )
+        if self._persist_root is not None:
             self._load_from_disk()
+
+    @property
+    def hydration_status(self) -> HydrationStatus:
+        return self._hydration_status
+
+    @property
+    def context(self) -> TenantExecutionContext:
+        return self._context
+
+    @property
+    def tenant_id(self) -> str:
+        return self._context.tenant_id
 
     def _atomic_write_json(self, rel_path: str, payload: Any) -> None:
         if self._persist_root is None:
@@ -213,15 +231,24 @@ class LocalMetadataStore(MetadataStore):
     def _load_from_disk(self) -> None:
         if self._persist_root is None:
             return
+        loaded = 0
+        malformed = 0
+        quarantined = 0
+        persistence_errors = 0
         jobs_dir = self._persist_root / "jobs"
         if jobs_dir.exists():
             for path in sorted(jobs_dir.rglob("*.json")):
                 if path.is_symlink():
+                    quarantined += 1
                     continue
                 try:
                     raw = json.loads(path.read_text(encoding="utf-8"))
                     job = _deserialize_job(raw)
-                except (OSError, ValueError, KeyError, TypeError):
+                except OSError:
+                    persistence_errors += 1
+                    continue
+                except (ValueError, KeyError, TypeError):
+                    malformed += 1
                     continue
                 key = (job.job_id.value, job.execution_id.value)
                 self._jobs[key] = job
@@ -230,34 +257,50 @@ class LocalMetadataStore(MetadataStore):
                 bucket = self._fingerprints.setdefault(fp, [])
                 if key not in bucket:
                     bucket.append(key)
+                loaded += 1
 
         trans_dir = self._persist_root / "transitions"
         if trans_dir.exists():
             for path in sorted(trans_dir.rglob("*.json")):
                 if path.is_symlink():
+                    quarantined += 1
                     continue
                 try:
                     raw_t = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
+                except OSError:
+                    persistence_errors += 1
+                    continue
+                except ValueError:
+                    malformed += 1
                     continue
                 if isinstance(raw_t, list):
                     jid = path.parent.name
                     eid = path.stem
                     self._transitions[(jid, eid)] = raw_t
+                    loaded += 1
+                else:
+                    malformed += 1
+        self._hydration_status = HydrationStatus(
+            loaded_count=loaded,
+            skipped_malformed_count=malformed,
+            quarantined_mismatched_count=quarantined,
+            persistence_error_count=persistence_errors,
+        )
+        log_degraded_hydration("storage.metadata", self._hydration_status)
 
     def save_job(self, job: JobRecord) -> None:
         key = (job.job_id.value, job.execution_id.value)
         with self._lock:
+            self._atomic_write_json(
+                f"jobs/{job.job_id.value}/{job.execution_id.value}.json",
+                _serialize_job(job),
+            )
             self._jobs[key] = job
             self._latest_exec_by_job[job.job_id.value] = job.execution_id.value
             fp = job.idempotency_fingerprint
             bucket = self._fingerprints.setdefault(fp, [])
             if key not in bucket:
                 bucket.append(key)
-            self._atomic_write_json(
-                f"jobs/{job.job_id.value}/{job.execution_id.value}.json",
-                _serialize_job(job),
-            )
 
     def get_job(self, job_id: JobId, execution_id: ExecutionId | None = None) -> JobRecord | None:
         with self._lock:
@@ -285,12 +328,13 @@ class LocalMetadataStore(MetadataStore):
             "timestamp": utc_now().isoformat(),
         }
         with self._lock:
-            history = self._transitions.setdefault(key, [])
+            history = list(self._transitions.get(key, ()))
             history.append(entry)
             self._atomic_write_json(
                 f"transitions/{job_id.value}/{execution_id.value}.json",
                 history,
             )
+            self._transitions[key] = history
 
     def get_transitions(
         self, job_id: JobId, execution_id: ExecutionId

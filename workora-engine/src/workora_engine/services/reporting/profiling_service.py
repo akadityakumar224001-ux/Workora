@@ -47,16 +47,37 @@ from workora_engine.services.reporting.profiling_models import (
     RbiProfilingConfig,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant import assert_registry_context_match
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
 
 _logger = get_logger("reporting.profiling")
 
 
 def _write_json_artifact(
-    storage: LocalStorageBackend,
+    storage: LocalStorageBackend | TenantScopedStorageBackend,
     rel_key: str,
     payload: Any,
 ) -> tuple[str, int, str]:
-    target = resolve_safe_path(storage.root_dir, rel_key)
+    if not isinstance(storage, TenantScopedStorageBackend):
+        raise SecurityError(
+            "TenantScopedStorageBackend is strictly required for profiling artifacts.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied.",
+        )
+    if storage.root_dir.is_symlink() or storage.tenant_root_dir.is_symlink():
+        raise SecurityError(
+            "Storage root must not be a symlink.",
+            code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+            customer_message="Access denied.",
+        )
+    top_dir = rel_key.split("/", 1)[0]
+    if top_dir and (storage.tenant_root_dir / top_dir).is_symlink():
+        raise SecurityError(
+            "Profiling output directory must not be a symlink.",
+            code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+            customer_message="Access denied.",
+        )
+    target = resolve_safe_path(storage.tenant_root_dir, rel_key)
     target.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(target.parent, 0o700)
     encoded = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=True).encode("utf-8")
@@ -81,7 +102,7 @@ def _write_json_artifact(
             code=ErrorCode.DISK_FULL if exc.errno == 28 else ErrorCode.STORAGE_UNAVAILABLE,
             details={"os_errno": exc.errno},
         ) from exc
-    return rel_key, len(encoded), digest
+    return f"tenants/{storage.context.tenant_id}/{rel_key}", len(encoded), digest
 
 
 class ReportingProfilingService:
@@ -90,7 +111,7 @@ class ReportingProfilingService:
     def __init__(
         self,
         ingestion_service: ReportingIngestionService,
-        storage: LocalStorageBackend,
+        storage: LocalStorageBackend | TenantScopedStorageBackend,
         *,
         artifact_registry: ArtifactRegistry | None = None,
         config: RbiProfilingConfig | None = None,
@@ -143,6 +164,7 @@ class ReportingProfilingService:
             validation_status=ArtifactValidationStatus.VALID,
             publication_status=PublicationStatus.STAGED,
             record_count=record_count,
+            tenant_id=self._artifacts.tenant_id,
         )
         self._artifacts.register_artifact(record)
         return record.artifact_id
@@ -225,6 +247,12 @@ class ReportingProfilingService:
         # 4. Controlled preparation (ONLY when caller passes an explicit PreparationPlan).
         prepared: PreparedDatasetRecord | None = None
         if preparation_plan is not None:
+            if not isinstance(self._storage, TenantScopedStorageBackend):
+                raise SecurityError(
+                    "TenantScopedStorageBackend is strictly required for dataset preparation.",
+                    code=ErrorCode.ACCESS_VIOLATION,
+                    customer_message="Access denied.",
+                )
             prepared = prepare_dataset(
                 source=src,
                 profile=profile,
@@ -239,10 +267,28 @@ class ReportingProfilingService:
                 storage=self._storage,
                 job_id=resolved_job,
                 execution_id=execution_id,
+                tenant_context=self._ingestion.registry.context,
                 max_output_bytes=cfg.max_artifact_bytes,
             )
 
-        # 5. Persist structured JSON outputs atomically under profiling/<job>/<exec>/.
+        # 5. Persist structured JSON outputs atomically under tenants/<tid>/profiling/<job>/<exec>/.
+        if not isinstance(self._storage, TenantScopedStorageBackend):
+            raise SecurityError(
+                "TenantScopedStorageBackend is strictly required for profiling artifacts.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="Access denied.",
+            )
+        assert_registry_context_match(
+            self._ingestion.registry.context,
+            self._storage.context,
+            label="ReportingProfilingService",
+        )
+        if self._artifacts is not None:
+            assert_registry_context_match(
+                self._storage.context,
+                self._artifacts.context,
+                label="ReportingProfilingService",
+            )
         base_prefix = f"profiling/{resolved_job.value}/{execution_id.value}"
         artifact_ids: list[str] = []
         lineage_ref = f"{src.source_id.value}:{src.source_version}:{profile.profile_id.value}"

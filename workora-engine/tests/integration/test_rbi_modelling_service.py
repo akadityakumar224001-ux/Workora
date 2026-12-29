@@ -31,15 +31,24 @@ from workora_engine.services.reporting import (
     SourceInputSpec,
     discover_relationships,
 )
-from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def test_star_schema_discovery_approval_gating_immutability_and_impact(tmp_path: Path) -> None:
-    storage = LocalStorageBackend(tmp_path / "ws")
-    ing = ReportingIngestionService(storage)
-    areg = ArtifactRegistry(persist_dir=storage.root_dir / "registry")
+    storage = TenantScopedStorageBackend(tmp_path / "ws", _P181_CTX)
+    ing = ReportingIngestionService(storage, tenant_context=_P181_CTX)
+    areg = ArtifactRegistry(persist_dir=storage.root_dir / "registry", context=_TEST_TENANT_CTX)
     prof_svc = ReportingProfilingService(ing, storage, artifact_registry=areg)
-    mod_svc = ReportingModellingService(storage, artifact_registry=areg)
+    mod_svc = ReportingModellingService(storage, artifact_registry=areg, tenant_context=_P181_CTX)
 
     sales_p = tmp_path / "sales.csv"
     sales_p.write_text(
@@ -193,7 +202,7 @@ def test_star_schema_discovery_approval_gating_immutability_and_impact(tmp_path:
     assert rel_app.relationship_id in impact.affected_relationships
 
     # Reload from disk & verify E10 metadata backup covers registry/reporting_models/.
-    reloaded = AnalyticalModelRegistry(persist_dir=storage.root_dir)
+    reloaded = AnalyticalModelRegistry(persist_dir=storage.root_dir, context=_P181_CTX)
     assert reloaded.get_model(approved.model_id).status is ModelStatus.APPROVED
     diff = reloaded.diff_models(model_blocked.model_id, approved.model_id)
     assert diff["fingerprint_changed"] is True

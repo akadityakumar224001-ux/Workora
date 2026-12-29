@@ -30,6 +30,16 @@ _SENSITIVE_VALUE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     ),
 )
 
+# P14-002: High-confidence structured PII patterns redacted from free-text diagnostic logs.
+# IBAN keeps uppercase prefix to avoid mangling lowercase hex digests / generated IDs.
+_LOG_PII_VALUE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
+    re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
+    re.compile(r"\b\d{2}[A-Za-z]{5}\d{4}[A-Za-z][1-9A-Za-z]Z[0-9A-Za-z]\b", re.IGNORECASE),
+    re.compile(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b", re.IGNORECASE),
+    re.compile(r"\b[A-Z]{2}\d{2}(?:[\s-]?[A-Z0-9]){11,30}\b"),
+)
+
 _MAX_REDACTION_DEPTH: Final[int] = 10
 _CORRELATION_FIELDS: Final[tuple[str, ...]] = (
     "event_name",
@@ -50,6 +60,8 @@ def _redact_string(value: str) -> str:
     masked = value
     for pattern in _SENSITIVE_VALUE_PATTERNS:
         masked = pattern.sub(rf"\1{REDACTED}", masked)
+    for pii_pattern in _LOG_PII_VALUE_PATTERNS:
+        masked = pii_pattern.sub(REDACTED, masked)
     return masked
 
 

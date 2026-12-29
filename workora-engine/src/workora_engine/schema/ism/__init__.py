@@ -1,0 +1,85 @@
+"""Workora Intelligent Schema Mapping & Approval (ISM) module."""
+
+from workora_engine.schema.ism.ai_adapter import (
+    AiColumnContext,
+    AiMappingProvider,
+    AiMappingRequestPayload,
+    NoOpAiMappingProvider,
+    build_ai_request_payload,
+    invoke_ai_provider_safely,
+    validate_ai_response,
+)
+from workora_engine.schema.ism.drift import assess_profile_drift
+from workora_engine.schema.ism.matching import (
+    build_discovery_records,
+    check_ism_protected_conflict,
+    run_deterministic_and_ai_matching,
+)
+from workora_engine.schema.ism.models import (
+    ALLOWED_PROFILE_TRANSITIONS,
+    APPROVED_DECISION_STATUSES,
+    ISM_SCHEMA_VERSION,
+    ISM_TEMPLATE_VERSION,
+    AiMappingRecommendation,
+    ApprovalActorKind,
+    ColumnDiscoveryRecord,
+    IsmApprovalPolicy,
+    IsmDecisionStatus,
+    IsmDriftClassification,
+    IsmDriftReport,
+    IsmMappingEntry,
+    MappingAuditEvent,
+    MappingDriftFinding,
+    MappingProfile,
+    MappingRequest,
+    ProfileLifecycleStatus,
+    WorkbookDecisionValue,
+    WorkbookImportResult,
+    WorkbookValidationIssue,
+)
+from workora_engine.schema.ism.profiles import MappingProfileStore
+from workora_engine.schema.ism.service import IntelligentSchemaMappingService
+from workora_engine.schema.ism.workbook import (
+    REVIEW_HEADERS,
+    export_mapping_workbook,
+    import_mapping_workbook,
+)
+
+__all__ = [
+    "ALLOWED_PROFILE_TRANSITIONS",
+    "APPROVED_DECISION_STATUSES",
+    "ISM_SCHEMA_VERSION",
+    "ISM_TEMPLATE_VERSION",
+    "REVIEW_HEADERS",
+    "AiColumnContext",
+    "AiMappingProvider",
+    "AiMappingRecommendation",
+    "AiMappingRequestPayload",
+    "ApprovalActorKind",
+    "ColumnDiscoveryRecord",
+    "IntelligentSchemaMappingService",
+    "IsmApprovalPolicy",
+    "IsmDecisionStatus",
+    "IsmDriftClassification",
+    "IsmDriftReport",
+    "IsmMappingEntry",
+    "MappingAuditEvent",
+    "MappingDriftFinding",
+    "MappingProfile",
+    "MappingProfileStore",
+    "MappingRequest",
+    "NoOpAiMappingProvider",
+    "ProfileLifecycleStatus",
+    "WorkbookDecisionValue",
+    "WorkbookImportResult",
+    "WorkbookValidationIssue",
+    "assess_profile_drift",
+    "build_ai_request_payload",
+    "build_discovery_records",
+    "check_ism_protected_conflict",
+    "export_mapping_workbook",
+    "import_mapping_workbook",
+    "invoke_ai_provider_safely",
+    "run_deterministic_and_ai_matching",
+    "validate_ai_response",
+]

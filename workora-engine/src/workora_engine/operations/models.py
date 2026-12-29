@@ -206,9 +206,10 @@ class BackupManifest:
     total_size_bytes: int
     entries: tuple[Mapping[str, Any], ...]
     content_tree_sha256: str
+    tenant_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "backup_version": self.backup_version,
             "backup_id": self.backup_id,
             "label": self.label,
@@ -221,6 +222,9 @@ class BackupManifest:
             "entries": [dict(e) for e in self.entries],
             "content_tree_sha256": self.content_tree_sha256,
         }
+        if self.tenant_id is not None:
+            payload["tenant_id"] = self.tenant_id
+        return payload
 
 
 @dataclass(frozen=True, slots=True)

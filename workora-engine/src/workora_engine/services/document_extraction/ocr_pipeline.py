@@ -76,6 +76,7 @@ from workora_engine.services.document_extraction.preprocessing import (
     save_png_grayscale,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant_local import require_isolated_local_storage
 
 _logger = get_logger("services.document_extraction.ocr_pipeline")
 _CP_VERSION: Final[str] = "dex3.cp.v1"
@@ -626,7 +627,8 @@ def process_document_hybrid(
         tracemalloc.start()
         tracing_here = True
 
-    tmp_base = storage.root_dir / "tmp" / meta.job_id.value / active_exec.value
+    root = require_isolated_local_storage(storage, label="ocr_pipeline")
+    tmp_base = root / "tmp" / meta.job_id.value / active_exec.value
     workspace = PageImageWorkspace(
         tmp_base,
         max_bytes=active_cfg.max_temp_disk_bytes,

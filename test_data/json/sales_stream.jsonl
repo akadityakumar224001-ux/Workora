@@ -1,0 +1,6 @@
+{"txn_id": "000101", "posting_date": "2026-01-05", "region": "North", "product": "Starter", "qty": "2", "unit_price": "50.10", "amount": "100.20", "currency": "INR"}
+{"txn_id": "000102", "posting_date": "2026-01-12", "region": "South", "product": "Growth", "qty": "1", "unit_price": "200.55", "amount": "200.55", "currency": "INR"}
+{"txn_id": "000103", "posting_date": "2026-01-20", "region": "East", "product": "Starter", "qty": "3", "unit_price": "40.00", "amount": "120.00", "currency": "INR"}
+{"txn_id": "000104", "posting_date": "2026-02-03", "region": "North", "product": "Enterprise", "qty": "1", "unit_price": "500.75", "amount": "500.75", "currency": "INR"}
+{"txn_id": "000105", "posting_date": "2026-02-14", "region": "South", "product": "Growth", "qty": "2", "unit_price": "150.25", "amount": "300.50", "currency": "INR"}
+{"txn_id": "000106", "posting_date": "2026-02-22", "region": "West", "product": "Starter", "qty": "5", "unit_price": "20.10", "amount": "100.50", "currency": "INR"}

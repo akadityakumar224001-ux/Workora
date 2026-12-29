@@ -16,7 +16,11 @@ from workora_engine.services.data_processing import (
     publish_reconciliation_outputs,
     reconcile_datasets,
 )
-from workora_engine.storage import LocalStorageBackend
+from workora_engine.storage import LocalStorageBackend, TenantExecutionContext
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -107,6 +111,7 @@ def test_e6_atomic_delivery_and_cli_roundtrip(tmp_path: Path) -> None:
             str(dedup_csv),
         ],
         stdout=out_dedup,
+        tenant_context=_TEST_CTX,
     )
     assert rc1 == 0
     assert json.loads(out_dedup.getvalue())["reconciliation_ok"] is True
@@ -123,6 +128,7 @@ def test_e6_atomic_delivery_and_cli_roundtrip(tmp_path: Path) -> None:
             str(src_b),
         ],
         stdout=out_recon,
+        tenant_context=_TEST_CTX,
     )
     assert rc2 == 0
     recon_payload = json.loads(out_recon.getvalue())

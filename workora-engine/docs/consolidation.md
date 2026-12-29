@@ -78,5 +78,8 @@ print(result.to_summary_dict())
 
 ## Explicit Scope Boundaries
 
+### Integration with Intelligent Schema Mapping & Approval (ISM)
+Use `IntelligentSchemaMappingService.prepare_e5_consolidation_source()` in `workora_engine.schema.ism` to convert an approved ISM `MappingRequest` into a validated E5 `ConsolidationSource`. Only `AUTO_APPROVED`, `CUSTOMER_APPROVED`, and `OPERATOR_APPROVED` mappings are permitted into E5 consolidation; unresolved reviews, incompatible types, conflicts, and missing required fields fail fast before execution. See [WORKORA-ISM-001](ism/WORKORA-ISM-001.md).
+
 - **Deduplication** and **cross-source record reconciliation** are deferred to Milestone E6.
 - **No Pandas/Polars dependency added yet:** Stdlib streaming CSV handles 100k–1M rows in bounded memory; benchmark evaluation of Polars/PyArrow is recommended before introducing Parquet or complex joins/aggregations.

@@ -39,6 +39,12 @@ from workora_engine.services.document_extraction import (
 )
 from workora_engine.storage.local import LocalStorageBackend
 
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
 
 def _ingest_and_extract(
     tmp_path: Path,
@@ -53,7 +59,7 @@ def _ingest_and_extract(
 ):
     job_id = JobId.generate()
     storage = LocalStorageBackend(tmp_path / "storage")
-    meta = DocumentMetadataStore(tmp_path / "meta")
+    meta = DocumentMetadataStore(tmp_path / "meta", context=_P181_CTX)
     ing = ingest_document_stream(
         io.BytesIO(pdf_bytes),
         original_filename=filename,
@@ -318,7 +324,7 @@ def test_scenario_n_large_pdf_checkpoint_resume_cancellation_and_security(
         original_filename="scan.png",
         job_id=JobId.generate(),
         storage=storage,
-        metadata_store=DocumentMetadataStore(),
+        metadata_store=DocumentMetadataStore(context=_P181_CTX),
     )
     with pytest.raises(InputError) as exc_npdf:
         extract_pdf_document(png_ing, storage=storage)

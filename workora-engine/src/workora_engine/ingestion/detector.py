@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -14,6 +13,7 @@ from workora_engine.core.exceptions import ErrorCode, InputError, SecurityError
 from workora_engine.ingestion.xml_safety import (
     ArchiveBudget,
     read_bounded_xml_bytes,
+    safe_xml_fromstring,
     validate_zip_central_directory,
 )
 
@@ -110,13 +110,22 @@ def _detect_ooxml_from_zip(path: Path, limits: LimitsConfig) -> tuple[str, bool,
                 max_entry_bytes=_MAX_CONTENT_TYPES_BYTES,
             )
             try:
-                root = ET.fromstring(ct_bytes)
-            except ET.ParseError as exc:
-                raise InputError(
-                    f"Malformed [Content_Types].xml in archive: {exc}",
-                    code=ErrorCode.CORRUPTED_FILE,
-                    customer_message="The workbook structure is corrupted and cannot be read.",
-                ) from exc
+                root = safe_xml_fromstring(ct_bytes)
+            except Exception as exc:
+                if type(exc).__name__ in {
+                    "ParseError",
+                    "DefusedXmlException",
+                    "DTDForbidden",
+                    "EntitiesForbidden",
+                    "ExternalReferenceForbidden",
+                }:
+                    raise InputError(
+                        "Malformed or unsafe [Content_Types].xml in archive: "
+                        f"{type(exc).__name__}",
+                        code=ErrorCode.CORRUPTED_FILE,
+                        customer_message="The workbook structure is corrupted and cannot be read.",
+                    ) from exc
+                raise
 
             content_types: set[str] = set()
             for elem in root.iter():

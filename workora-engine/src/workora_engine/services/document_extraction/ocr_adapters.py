@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from typing import Final
 
+from workora_engine.core.security import safe_rmtree_under_root
 from workora_engine.core.exceptions import (
     ErrorCode,
     InfrastructureError,
@@ -380,12 +381,11 @@ class PageImageWorkspace:
     def cleanup_all(self) -> str | None:
         if self._preserve:
             return None
-        try:
-            if self._dir.exists():
-                shutil.rmtree(self._dir)
-            return None
-        except OSError as exc:
-            return f"{ErrorCode.TEMP_CLEANUP_FAILED.value}: {type(exc).__name__}"
+        if self._dir.exists():
+            _cnt, errs = safe_rmtree_under_root(self._dir.parent, self._dir)
+            if errs:
+                return f"{ErrorCode.TEMP_CLEANUP_FAILED.value}: OSError"
+        return None
 
 
 def sha256_bytes_hex(data: bytes) -> str:

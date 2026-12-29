@@ -24,6 +24,15 @@ from workora_engine.core.exceptions import (
 )
 from workora_engine.core.models import ExecutionId, utc_now
 from workora_engine.core.security import resolve_safe_path
+from workora_engine.storage.tenant import (
+    HydrationStatus,
+    TenantExecutionContext,
+    assert_registry_context_match,
+    is_key_owned_by_tenant,
+    log_degraded_hydration,
+    resolve_tenant_registry_root,
+)
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
 from workora_engine.ingestion.hashing import compute_sha256_file
 from workora_engine.services.reporting.models import (
     DatasetId,
@@ -51,27 +60,39 @@ _ACCEPTED_VAL_STATUSES = frozenset(
 class ReportingSourceRegistry:
     """Thread-safe persistent registry for reporting sources, datasets, versions & snapshots."""
 
-    def __init__(self, persist_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        persist_dir: Path | None = None,
+        *,
+        context: TenantExecutionContext,
+    ) -> None:
         self._lock = threading.RLock()
         self._sources: dict[str, ReportingSourceRecord] = {}
         self._datasets: dict[str, LogicalDatasetRecord] = {}
         self._snapshots: dict[str, SourceSnapshot] = {}
         self._executions: dict[str, ReportingIngestionExecution] = {}
         self._idempotency: dict[str, str] = {}
-        self._persist_root: Path | None = None
-        if persist_dir is not None:
-            if persist_dir.exists() and persist_dir.is_symlink():
-                raise SecurityError(
-                    "Registry persist_dir must not be a symlink.",
-                    code=ErrorCode.PATH_TRAVERSAL_DETECTED,
-                )
-            root = persist_dir / "registry" / "reporting_sources"
-            root.mkdir(parents=True, exist_ok=True)
-            os.chmod(persist_dir, 0o700)
-            os.chmod(persist_dir / "registry", 0o700)
-            os.chmod(root, 0o700)
-            self._persist_root = root.resolve()
+        self._hydration_status = HydrationStatus()
+        self._context, self._persist_root = resolve_tenant_registry_root(
+            persist_dir,
+            context,
+            subdir="registry/reporting_sources",
+            label="ReportingSourceRegistry",
+        )
+        if self._persist_root is not None:
             self._load_from_disk()
+
+    @property
+    def hydration_status(self) -> HydrationStatus:
+        return self._hydration_status
+
+    @property
+    def context(self) -> TenantExecutionContext:
+        return self._context
+
+    @property
+    def tenant_id(self) -> str:
+        return self._context.tenant_id
 
     def _atomic_write_json(self, rel_path: str, payload: Any) -> None:
         if self._persist_root is None:
@@ -104,6 +125,10 @@ class ReportingSourceRegistry:
     def _load_from_disk(self) -> None:
         if self._persist_root is None:
             return
+        loaded = 0
+        malformed = 0
+        quarantined = 0
+        persistence_errors = 0
         for folder, loader in (
             ("datasets", self._load_dataset_file),
             ("sources", self._load_source_file),
@@ -115,13 +140,28 @@ class ReportingSourceRegistry:
                 continue
             for path in sorted(sub.glob("*.json")):
                 if path.is_symlink():
+                    quarantined += 1
                     continue
                 try:
                     raw = json.loads(path.read_text(encoding="utf-8"))
                     if isinstance(raw, dict):
                         loader(raw)
-                except (OSError, ValueError, KeyError, TypeError):
+                        loaded += 1
+                    else:
+                        malformed += 1
+                except OSError:
+                    persistence_errors += 1
                     continue
+                except (ValueError, KeyError, TypeError):
+                    malformed += 1
+                    continue
+        self._hydration_status = HydrationStatus(
+            loaded_count=loaded,
+            skipped_malformed_count=malformed,
+            quarantined_mismatched_count=quarantined,
+            persistence_error_count=persistence_errors,
+        )
+        log_degraded_hydration("reporting.sources", self._hydration_status)
 
     def _load_dataset_file(self, raw: dict[str, Any]) -> None:
         rec = LogicalDatasetRecord.from_dict(raw)
@@ -544,14 +584,46 @@ class ReportingSourceRegistry:
                 )
             return rec
 
+    def _assert_storage_owner(
+        self,
+        storage: LocalStorageBackend | TenantScopedStorageBackend,
+        *,
+        storage_key: str | None = None,
+    ) -> TenantScopedStorageBackend:
+        if not isinstance(storage, TenantScopedStorageBackend):
+            raise SecurityError(
+                "TenantScopedStorageBackend matching registry context is required.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="Access denied.",
+            )
+        assert_registry_context_match(
+            self._context, storage.context, label="ReportingSourceRegistry"
+        )
+        if storage.root_dir.is_symlink() or storage.tenant_root_dir.is_symlink():
+            raise SecurityError(
+                "Storage root must not be a symlink.",
+                code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+                customer_message="Access denied.",
+            )
+        if storage_key is not None and not is_key_owned_by_tenant(
+            storage_key, self._context.tenant_id
+        ):
+            raise SecurityError(
+                "Cross-tenant or unscoped storage key denied.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="Access denied.",
+            )
+        return storage
+
     def verify_source_integrity(
         self,
         source_id: SourceId,
-        storage: LocalStorageBackend,
+        storage: LocalStorageBackend | TenantScopedStorageBackend,
         *,
         raise_on_mismatch: bool = False,
     ) -> SourceIntegrityCheck:
         """Re-hash stored source bytes and verify match against recorded SHA-256."""
+        scoped = self._assert_storage_owner(storage)
         src = self.get_source(source_id)
         if src.storage_key is None or src.sha256 is None:
             result = SourceIntegrityCheck(
@@ -569,8 +641,9 @@ class ReportingSourceRegistry:
                 )
             return result
 
+        self._assert_storage_owner(scoped, storage_key=src.storage_key)
         try:
-            path = storage.resolve_internal_path(src.storage_key)
+            path = scoped.resolve_internal_path(src.storage_key)
             actual, _size = compute_sha256_file(path)
         except (InfrastructureError, OSError) as exc:
             result = SourceIntegrityCheck(
@@ -608,14 +681,16 @@ class ReportingSourceRegistry:
     def verify_snapshot_integrity(
         self,
         snapshot_id: SnapshotId,
-        storage: LocalStorageBackend,
+        storage: LocalStorageBackend | TenantScopedStorageBackend,
     ) -> tuple[SourceIntegrityCheck, ...]:
         """Verify every member of an immutable snapshot against its pinned SHA-256."""
+        scoped = self._assert_storage_owner(storage)
         snap = self.get_snapshot(snapshot_id)
         checks: list[SourceIntegrityCheck] = []
         for member in snap.members:
+            self._assert_storage_owner(scoped, storage_key=member.storage_key)
             try:
-                path = storage.resolve_internal_path(member.storage_key)
+                path = scoped.resolve_internal_path(member.storage_key)
                 actual, _size = compute_sha256_file(path)
                 intact = actual == member.sha256
                 checks.append(
@@ -643,11 +718,12 @@ class ReportingSourceRegistry:
 
     def cleanup_expired_sources(
         self,
-        storage: LocalStorageBackend,
+        storage: LocalStorageBackend | TenantScopedStorageBackend,
         *,
         as_of: datetime | None = None,
     ) -> tuple[SourceId, ...]:
         """Safely delete stored bytes of expired sources while keeping audit records."""
+        scoped = self._assert_storage_owner(storage)
         cutoff = as_of if as_of is not None else utc_now()
         cleaned: list[SourceId] = []
         with self._lock:
@@ -657,9 +733,11 @@ class ReportingSourceRegistry:
                 if src.processing_status is SourceProcessingStatus.EXPIRED:
                     continue
                 if src.storage_key is not None:
-                    storage.delete_object(src.storage_key)
+                    self._assert_storage_owner(scoped, storage_key=src.storage_key)
+                    scoped.delete_object(src.storage_key)
                 if src.quarantine_storage_key is not None:
-                    storage.delete_object(src.quarantine_storage_key)
+                    self._assert_storage_owner(scoped, storage_key=src.quarantine_storage_key)
+                    scoped.delete_object(src.quarantine_storage_key)
                 expired = replace(
                     src,
                     storage_key=None,

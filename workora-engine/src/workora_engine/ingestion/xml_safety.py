@@ -2,11 +2,9 @@
 
 Mitigates zip-bomb decompression attacks, path traversal inside ZIP members,
 symlink entries, nested archives, encrypted ZIP members, and XML DTD / entity
-expansion payloads (`<!DOCTYPE`, `<!ENTITY`) prior to `xml.etree.ElementTree`.
-
-Note: CPython's stdlib `xml.etree.ElementTree` (expat) is used here because
-`defusedxml` is not yet installed in the shared runtime/test environment.
-See `docs/security.md` for details and planned `defusedxml` adoption.
+expansion payloads (`<!DOCTYPE`, `<!ENTITY`). Uses pinned `defusedxml` exclusively
+with `forbid_dtd=True`, `forbid_entities=True`, and `forbid_external=True`; fails
+closed if `defusedxml` is unavailable (no stdlib fallback).
 """
 
 from __future__ import annotations
@@ -15,7 +13,7 @@ import io
 import re
 import zipfile
 from pathlib import PurePosixPath
-from typing import IO, Final
+from typing import IO, Any, Final, Literal
 
 from workora_engine.core.config import LimitsConfig
 from workora_engine.core.exceptions import ErrorCode, InputError, SecurityError
@@ -274,3 +272,49 @@ def validate_zip_central_directory(
                     )
         entries[name] = info
     return entries
+
+
+def is_defusedxml_active() -> bool:
+    """Return True when defusedxml is installed and backing safe XML parsing."""
+    try:
+        import defusedxml.ElementTree as _defused_et  # type: ignore[import-untyped]
+
+        return _defused_et is not None
+    except ImportError:
+        return False
+
+
+def _require_defused_et() -> Any:
+    try:
+        import defusedxml.ElementTree as _defused_et
+    except ImportError as exc:
+        raise SecurityError(
+            "Required security dependency 'defusedxml' is unavailable; refusing unsafe XML parse.",
+            code=ErrorCode.UNSAFE_CONFIGURATION,
+            customer_message="Safe XML parsing is unavailable on this server.",
+        ) from exc
+    return _defused_et
+
+
+def safe_xml_fromstring(data: bytes) -> Any:
+    """Parse bounded XML bytes using `defusedxml` after raw-byte DTD/ENTITY rejection."""
+    _check_xml_safety_window(data, "<xml_bytes>")
+    defused_et = _require_defused_et()
+    return defused_et.fromstring(
+        data,
+        forbid_dtd=True,
+        forbid_entities=True,
+        forbid_external=True,
+    )
+
+
+def safe_xml_iterparse(stream: Any, events: tuple[Literal["start", "end"], ...] = ("end",)) -> Any:
+    """Stream-parse a `BoundedXmlStream` exclusively via `defusedxml.ElementTree`."""
+    defused_et = _require_defused_et()
+    return defused_et.iterparse(
+        stream,
+        events=events,
+        forbid_dtd=True,
+        forbid_entities=True,
+        forbid_external=True,
+    )

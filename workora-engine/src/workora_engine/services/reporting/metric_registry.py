@@ -13,7 +13,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from workora_engine.core.exceptions import (
     DataError,
@@ -25,6 +25,15 @@ from workora_engine.core.exceptions import (
 )
 from workora_engine.core.models import utc_now
 from workora_engine.core.security import resolve_safe_path
+from workora_engine.services.reporting._hydration import (
+    HydrationStatus,
+    log_degraded_hydration,
+)
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    assert_registry_context_match,
+    resolve_tenant_registry_root,
+)
 from workora_engine.services.reporting.metric_models import (
     MetricAuditEntry,
     MetricCategory,
@@ -43,27 +52,56 @@ from workora_engine.services.reporting.modelling_models import (
 )
 
 
+_FORBIDDEN_VERSION_UPDATE_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "tenant_id",
+        "org_id",
+        "scope",
+        "metric_id",
+        "status",
+        "approved_by",
+        "rejection_reason",
+        "parent_version",
+        "created_at",
+        "updated_at",
+        "version",
+    }
+)
+
+
 class MetricRegistry:
     """Central persistent registry enforcing immutability, tenant isolation & audit."""
 
-    def __init__(self, persist_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        persist_dir: Path | None = None,
+        *,
+        context: TenantExecutionContext,
+    ) -> None:
         self._lock = threading.RLock()
         self._metrics: dict[str, MetricDefinition] = {}
         self._audit: list[MetricAuditEntry] = []
-        self._persist_root: Path | None = None
-        if persist_dir is not None:
-            if persist_dir.exists() and persist_dir.is_symlink():
-                raise SecurityError(
-                    "MetricRegistry persist_dir must not be a symlink.",
-                    code=ErrorCode.PATH_TRAVERSAL_DETECTED,
-                )
-            root = persist_dir / "registry" / "reporting_metrics"
-            root.mkdir(parents=True, exist_ok=True)
-            os.chmod(persist_dir, 0o700)
-            os.chmod(persist_dir / "registry", 0o700)
-            os.chmod(root, 0o700)
-            self._persist_root = root.resolve()
+        self._context, self._persist_root = resolve_tenant_registry_root(
+            persist_dir,
+            context,
+            subdir="registry/reporting_metrics",
+            label="MetricRegistry",
+        )
+        self._hydration_status = HydrationStatus()
+        if self._persist_root is not None:
             self._load_from_disk()
+
+    @property
+    def hydration_status(self) -> HydrationStatus:
+        return self._hydration_status
+
+    @property
+    def context(self) -> TenantExecutionContext:
+        return self._context
+
+    @property
+    def tenant_id(self) -> str:
+        return self._context.tenant_id
 
     def _atomic_write_json(self, rel_path: str, payload: Any) -> None:
         if self._persist_root is None:
@@ -93,22 +131,61 @@ class MetricRegistry:
                 details={"os_errno": exc.errno},
             ) from exc
 
+    def _assert_tenant_id(self, supplied_tenant_id: str | None, *, action: str) -> str:
+        if supplied_tenant_id is not None and supplied_tenant_id != self._context.tenant_id:
+            raise SecurityError(
+                f"Cross-tenant {action} denied by MetricRegistry.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="You do not have access to this metric definition.",
+            )
+        return self._context.tenant_id
+
+    def _assert_metric_owner(self, metric: MetricDefinition, *, action: str) -> None:
+        if metric.scope is MetricScope.TENANT and metric.tenant_id != self._context.tenant_id:
+            raise SecurityError(
+                f"Metric tenant_id does not match bound context during {action}.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="You do not have access to this metric definition.",
+            )
+
     def _load_from_disk(self) -> None:
         if self._persist_root is None:
             return
+        loaded = 0
+        malformed = 0
+        mismatched = 0
+        persistence_errors = 0
         sub = self._persist_root / "definitions"
         if not sub.exists():
             return
         for path in sorted(sub.glob("*.json")):
             if path.is_symlink():
+                mismatched += 1
                 continue
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    rec = MetricDefinition.from_dict(raw)
-                    self._metrics[rec.metric_id.value] = rec
-            except (OSError, ValueError, KeyError, TypeError):
+                if not isinstance(raw, dict):
+                    malformed += 1
+                    continue
+                rec = MetricDefinition.from_dict(raw)
+                if rec.scope is MetricScope.TENANT and rec.tenant_id != self._context.tenant_id:
+                    mismatched += 1
+                    continue
+                self._metrics[rec.metric_id.value] = rec
+                loaded += 1
+            except OSError:
+                persistence_errors += 1
                 continue
+            except (ValueError, KeyError, TypeError):
+                malformed += 1
+                continue
+        self._hydration_status = HydrationStatus(
+            loaded_count=loaded,
+            skipped_malformed_count=malformed,
+            quarantined_mismatched_count=mismatched,
+            persistence_error_count=persistence_errors,
+        )
+        log_degraded_hydration("reporting.metrics", self._hydration_status)
 
     def _record_audit(
         self, action: str, metric: MetricDefinition, actor: str, details: str
@@ -131,6 +208,7 @@ class MetricRegistry:
         self, metric: MetricDefinition, *, actor: str = "system"
     ) -> MetricDefinition:
         """Register a metric definition (blocks overwriting an APPROVED immutable version)."""
+        self._assert_metric_owner(metric, action="register_metric")
         with self._lock:
             existing = self._metrics.get(metric.metric_id.value)
             if existing is not None and existing.status is MetricStatus.APPROVED:
@@ -154,8 +232,17 @@ class MetricRegistry:
         **updates: Any,
     ) -> MetricDefinition:
         """Create a NEW DRAFT version derived from an existing metric without mutating history."""
+        forbidden = sorted(set(updates) & _FORBIDDEN_VERSION_UPDATE_FIELDS)
+        if forbidden:
+            raise SecurityError(
+                "Ownership, scope, identity, and lifecycle fields cannot be overridden "
+                f"in create_new_version(): {', '.join(forbidden)}.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="You do not have permission to change metric ownership.",
+            )
         with self._lock:
             base = self.get_metric(base_metric_id)
+            self._assert_metric_owner(base, action="create_new_version")
             now = utc_now()
             created = replace(
                 base,
@@ -169,6 +256,7 @@ class MetricRegistry:
                 updated_at=now,
                 **updates,
             )
+            self._assert_metric_owner(created, action="create_new_version")
             self._atomic_write_json(
                 f"definitions/{created.metric_id.value}.json", created.to_dict()
             )
@@ -277,8 +365,14 @@ class MetricRegistry:
             return archived
 
     def get_metric(
-        self, metric_id: MetricId, *, tenant_id: str | None = None
+        self,
+        metric_id: MetricId,
+        *,
+        tenant_id: str | None = None,
+        context: TenantExecutionContext | None = None,
     ) -> MetricDefinition:
+        assert_registry_context_match(self._context, context, label="MetricRegistry")
+        bound_tid = self._assert_tenant_id(tenant_id, action="get_metric")
         with self._lock:
             rec = self._metrics.get(metric_id.value)
             if rec is None:
@@ -286,12 +380,7 @@ class MetricRegistry:
                     f"Metric '{metric_id.value}' not found.",
                     code=ErrorCode.SOURCE_NOT_FOUND,
                 )
-            # Enforce strict tenant isolation when caller specifies a tenant context.
-            if (
-                tenant_id is not None
-                and rec.scope is MetricScope.TENANT
-                and rec.tenant_id != tenant_id
-            ):
+            if rec.scope is MetricScope.TENANT and rec.tenant_id != bound_tid:
                 raise SecurityError(
                     "Access denied: metric belongs to a different tenant.",
                     code=ErrorCode.ACCESS_VIOLATION,
@@ -305,7 +394,10 @@ class MetricRegistry:
         tenant_id: str | None = None,
         include_global: bool = True,
         category: MetricCategory | None = None,
+        context: TenantExecutionContext | None = None,
     ) -> tuple[MetricDefinition, ...]:
+        assert_registry_context_match(self._context, context, label="MetricRegistry")
+        bound_tid = self._assert_tenant_id(tenant_id, action="list_metrics")
         with self._lock:
             out: list[MetricDefinition] = []
             for m in self._metrics.values():
@@ -314,9 +406,7 @@ class MetricRegistry:
                 if m.scope is MetricScope.GLOBAL:
                     if include_global:
                         out.append(m)
-                elif tenant_id is not None and m.tenant_id == tenant_id:
-                    out.append(m)
-                elif tenant_id is None:
+                elif m.tenant_id == bound_tid:
                     out.append(m)
             return tuple(sorted(out, key=lambda x: (x.category.value, x.name, x.version)))
 

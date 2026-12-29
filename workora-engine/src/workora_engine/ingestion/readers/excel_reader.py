@@ -35,6 +35,8 @@ from workora_engine.ingestion.xml_safety import (
     ArchiveBudget,
     BoundedXmlStream,
     read_bounded_xml_bytes,
+    safe_xml_fromstring,
+    safe_xml_iterparse,
     validate_zip_central_directory,
 )
 
@@ -85,7 +87,7 @@ def _parse_workbook_relationships(
     raw = read_bounded_xml_bytes(
         zf, entries[rels_key], budget, max_entry_bytes=_MAX_METADATA_XML_BYTES
     )
-    root = ET.fromstring(raw)
+    root = safe_xml_fromstring(raw)
     mapping: dict[str, str] = {}
     for elem in root:
         if _local_name(elem.tag) != "Relationship":
@@ -119,7 +121,7 @@ def _parse_workbook_sheets(
     raw = read_bounded_xml_bytes(
         zf, entries[wb_key], budget, max_entry_bytes=_MAX_METADATA_XML_BYTES
     )
-    root = ET.fromstring(raw)
+    root = safe_xml_fromstring(raw)
     sheets: list[tuple[str, str, str]] = []
     for elem in root.iter():
         if _local_name(elem.tag) != "sheet":
@@ -169,7 +171,7 @@ def _load_shared_strings(
         bounded = BoundedXmlStream(raw, entries[ss_key], budget, max_entry_bytes=max_bytes)
         in_si = False
         parts: list[str] = []
-        for event, elem in ET.iterparse(bounded, events=("start", "end")):
+        for event, elem in safe_xml_iterparse(bounded, events=("start", "end")):
             local = _local_name(elem.tag)
             if event == "start" and local == "si":
                 in_si = True
@@ -251,7 +253,7 @@ def _inspect_worksheet_stream(
 
     with zf.open(info, "r") as raw:
         bounded = BoundedXmlStream(raw, info, budget)
-        for _event, elem in ET.iterparse(bounded, events=("end",)):
+        for _event, elem in safe_xml_iterparse(bounded, events=("end",)):
             local = _local_name(elem.tag)
             if local == "mergeCell":
                 merged_count += 1
@@ -653,7 +655,7 @@ def iter_excel_sheet_rows(
             row_count = 0
             with zf.open(info, "r") as raw:
                 bounded = BoundedXmlStream(raw, info, budget)
-                for _event, elem in ET.iterparse(bounded, events=("end",)):
+                for _event, elem in safe_xml_iterparse(bounded, events=("end",)):
                     local = _local_name(elem.tag)
                     if local == "mergeCell":
                         elem.clear()

@@ -11,6 +11,11 @@ from workora_engine.ingestion import (
     ingest_files,
     iter_csv_chunks,
 )
+from workora_engine.storage import TenantExecutionContext
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _LIMITS = load_limits_config(Path(__file__).resolve().parents[2] / "config" / "limits.json")
 
@@ -25,7 +30,7 @@ def test_valid_utf8_and_bom_csv_files(tmp_path: Path) -> None:
     p_mz = tmp_path / "ticker.csv"
     p_mz.write_text("MZ_CODE,price\nMZ01,100\n", encoding="utf-8")
 
-    res = ingest_files([p_utf8, p_bom, p_mz], limits=_LIMITS)
+    res = ingest_files([p_utf8, p_bom, p_mz], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert res.all_files_accepted is True
     assert len(res.accepted_files) == 3
 
@@ -47,20 +52,22 @@ def test_delimiters_and_fallback_encodings(tmp_path: Path) -> None:
     for delim, name in ((";", "semi.csv"), ("\t", "tab.csv"), ("|", "pipe.csv")):
         f = tmp_path / name
         f.write_text(f"a{delim}b{delim}c\n1{delim}2{delim}3\n4{delim}5{delim}6\n", encoding="utf-8")
-        res = ingest_files([f], limits=_LIMITS)
+        res = ingest_files([f], limits=_LIMITS, tenant_context=_TEST_CTX)
         assert res.all_files_accepted is True
         assert res.accepted_files[0].csv_metadata is not None
         assert res.accepted_files[0].csv_metadata.delimiter == delim
 
     cp1252_file = tmp_path / "legacy.csv"
     cp1252_file.write_bytes("name,amount\nCaf\xe9,10.00\n".encode("latin-1"))
-    warn_res = ingest_files([cp1252_file], limits=_LIMITS)
+    warn_res = ingest_files([cp1252_file], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert warn_res.accepted_files[0].eligibility is EligibilityStatus.ELIGIBLE_WITH_WARNINGS
     assert warn_res.accepted_files[0].csv_metadata is not None
     assert warn_res.accepted_files[0].csv_metadata.encoding in {"cp1252", "latin-1"}
 
     strict_opts = IngestionOptions(csv_encodings=("utf-8-sig", "utf-8"))
-    rej_res = ingest_files([cp1252_file], limits=_LIMITS, options=strict_opts)
+    rej_res = ingest_files(
+        [cp1252_file], limits=_LIMITS, options=strict_opts, tenant_context=_TEST_CTX
+    )
     assert len(rej_res.rejected_files) == 1
     assert any(v.error_code is ErrorCode.INVALID_ENCODING for v in rej_res.errors)
 
@@ -68,7 +75,7 @@ def test_delimiters_and_fallback_encodings(tmp_path: Path) -> None:
 def test_duplicate_missing_headers_empty_rows_and_malformed_csv(tmp_path: Path) -> None:
     dup_file = tmp_path / "dup.csv"
     dup_file.write_text("id,Amount,amount\n1,10,20\n\n2,30,40\n", encoding="utf-8")
-    res_warn = ingest_files([dup_file], limits=_LIMITS)
+    res_warn = ingest_files([dup_file], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert res_warn.accepted_files[0].eligibility is EligibilityStatus.ELIGIBLE_WITH_WARNINGS
     assert res_warn.accepted_files[0].csv_metadata is not None
     assert res_warn.accepted_files[0].csv_metadata.empty_row_count == 1
@@ -78,12 +85,13 @@ def test_duplicate_missing_headers_empty_rows_and_malformed_csv(tmp_path: Path) 
         [dup_file],
         limits=_LIMITS,
         options=IngestionOptions(csv_allow_duplicate_headers=False),
+        tenant_context=_TEST_CTX,
     )
     assert len(res_rej.rejected_files) == 1
 
     blank_hdr = tmp_path / "blank_hdr.csv"
     blank_hdr.write_text("id,,amount\n1,x,10\n", encoding="utf-8")
-    res_hdr = ingest_files([blank_hdr], limits=_LIMITS)
+    res_hdr = ingest_files([blank_hdr], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(res_hdr.rejected_files) == 1
     assert any(
         v.category is ValidationCategory.HEADER and v.error_code is ErrorCode.MISSING_HEADER
@@ -96,19 +104,20 @@ def test_duplicate_missing_headers_empty_rows_and_malformed_csv(tmp_path: Path) 
         [jagged],
         limits=_LIMITS,
         options=IngestionOptions(csv_allow_inconsistent_rows=False),
+        tenant_context=_TEST_CTX,
     )
     assert len(res_jag.rejected_files) == 1
     assert any(v.error_code is ErrorCode.INVALID_CSV_STRUCTURE for v in res_jag.errors)
 
     malformed = tmp_path / "bad_quote.csv"
     malformed.write_text('a,b\n"unclosed,123\n', encoding="utf-8")
-    res_mal = ingest_files([malformed], limits=_LIMITS)
+    res_mal = ingest_files([malformed], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(res_mal.rejected_files) == 1
     assert any(v.error_code is ErrorCode.CSV_PARSE_ERROR for v in res_mal.errors)
 
     empty = tmp_path / "empty.csv"
     empty.write_bytes(b"")
-    res_empty = ingest_files([empty], limits=_LIMITS)
+    res_empty = ingest_files([empty], limits=_LIMITS, tenant_context=_TEST_CTX)
     assert len(res_empty.rejected_files) == 1
     assert any(v.error_code is ErrorCode.EMPTY_FILE for v in res_empty.errors)
 

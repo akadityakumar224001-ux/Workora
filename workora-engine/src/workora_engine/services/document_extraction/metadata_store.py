@@ -9,13 +9,19 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from workora_engine.core.exceptions import ErrorCode, InfrastructureError, SecurityError
+from workora_engine.core.exceptions import ErrorCode, InfrastructureError
 from workora_engine.core.models import utc_now
 from workora_engine.core.security import resolve_safe_path, validate_identifier
 from workora_engine.services.document_extraction.models import (
     DocumentMetadata,
     DocumentValidationStatus,
     validate_document_id,
+)
+from workora_engine.storage.tenant import (
+    HydrationStatus,
+    TenantExecutionContext,
+    log_degraded_hydration,
+    resolve_tenant_registry_root,
 )
 
 _ELIGIBLE_INDEX_STATUSES = frozenset(
@@ -33,24 +39,36 @@ class DocumentMetadataStore:
     `LocalMetadataStore`. Never persists raw document bytes or extracted text.
     """
 
-    def __init__(self, persist_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        persist_dir: Path | None = None,
+        *,
+        context: TenantExecutionContext,
+    ) -> None:
         self._lock = threading.RLock()
         self._docs: dict[str, dict[str, Any]] = {}
         self._audit: dict[str, list[dict[str, Any]]] = {}
         self._quarantine: dict[str, dict[str, Any]] = {}
         self._by_sha256: dict[str, list[str]] = {}
         self._by_filename: dict[str, list[str]] = {}
-        self._persist_root: Path | None = None
-        if persist_dir is not None:
-            if persist_dir.exists() and persist_dir.is_symlink():
-                raise SecurityError(
-                    "Document metadata directory must not be a symlink.",
-                    code=ErrorCode.PATH_TRAVERSAL_DETECTED,
-                )
-            persist_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(persist_dir, 0o700)
-            self._persist_root = persist_dir.resolve()
+        self._hydration_status = HydrationStatus()
+        self._context, self._persist_root = resolve_tenant_registry_root(
+            persist_dir, context, label="DocumentMetadataStore"
+        )
+        if self._persist_root is not None:
             self._load_from_disk()
+
+    @property
+    def hydration_status(self) -> HydrationStatus:
+        return self._hydration_status
+
+    @property
+    def context(self) -> TenantExecutionContext:
+        return self._context
+
+    @property
+    def tenant_id(self) -> str:
+        return self._context.tenant_id
 
     def _atomic_write_json(self, rel_path: str, payload: Any) -> None:
         if self._persist_root is None:
@@ -98,43 +116,78 @@ class DocumentMetadataStore:
     def _load_from_disk(self) -> None:
         if self._persist_root is None:
             return
+        loaded = 0
+        malformed = 0
+        quarantined = 0
+        persistence_errors = 0
         docs_dir = self._persist_root / "docs"
         if docs_dir.exists():
             for path in sorted(docs_dir.rglob("*.json")):
                 if path.is_symlink():
+                    quarantined += 1
                     continue
                 try:
                     raw = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
+                except OSError:
+                    persistence_errors += 1
+                    continue
+                except ValueError:
+                    malformed += 1
                     continue
                 if isinstance(raw, dict) and isinstance(raw.get("document_id"), str):
                     doc_id = raw["document_id"]
                     self._docs[doc_id] = raw
                     self._index_record(doc_id, raw)
+                    loaded += 1
+                else:
+                    malformed += 1
 
         audit_dir = self._persist_root / "audit"
         if audit_dir.exists():
             for path in sorted(audit_dir.rglob("*.json")):
                 if path.is_symlink():
+                    quarantined += 1
                     continue
                 try:
                     raw_a = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
+                except OSError:
+                    persistence_errors += 1
+                    continue
+                except ValueError:
+                    malformed += 1
                     continue
                 if isinstance(raw_a, list):
                     self._audit[path.stem] = raw_a
+                    loaded += 1
+                else:
+                    malformed += 1
 
         q_dir = self._persist_root / "quarantine_records"
         if q_dir.exists():
             for path in sorted(q_dir.rglob("*.json")):
                 if path.is_symlink():
+                    quarantined += 1
                     continue
                 try:
                     raw_q = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
+                except OSError:
+                    persistence_errors += 1
+                    continue
+                except ValueError:
+                    malformed += 1
                     continue
                 if isinstance(raw_q, dict) and isinstance(raw_q.get("document_id"), str):
                     self._quarantine[raw_q["document_id"]] = raw_q
+                    loaded += 1
+                else:
+                    malformed += 1
+        self._hydration_status = HydrationStatus(
+            loaded_count=loaded,
+            skipped_malformed_count=malformed,
+            quarantined_mismatched_count=quarantined,
+            persistence_error_count=persistence_errors,
+        )
+        log_degraded_hydration("document_extraction.metadata_store", self._hydration_status)
 
     def save_document(self, metadata: DocumentMetadata) -> None:
         """Persist document metadata and update eligible duplicate-detection indexes."""
@@ -142,9 +195,9 @@ class DocumentMetadataStore:
         safe_job = validate_identifier(metadata.job_id.value, label="job_id")
         record = metadata.to_internal_dict()
         with self._lock:
+            self._atomic_write_json(f"docs/{safe_job}/{metadata.document_id}.json", record)
             self._docs[metadata.document_id] = record
             self._index_record(metadata.document_id, record)
-            self._atomic_write_json(f"docs/{safe_job}/{metadata.document_id}.json", record)
 
     def get_document(self, document_id: str) -> dict[str, Any] | None:
         """Return internal metadata snapshot for one document ID."""
@@ -176,9 +229,10 @@ class DocumentMetadataStore:
             "details": dict(details) if details is not None else {},
         }
         with self._lock:
-            history = self._audit.setdefault(document_id, [])
+            history = list(self._audit.get(document_id, ()))
             history.append(entry)
             self._atomic_write_json(f"audit/{safe_job}/{document_id}.json", history)
+            self._audit[document_id] = history
 
     def get_audit_trail(self, document_id: str) -> tuple[dict[str, Any], ...]:
         """Return chronological audit entries for one document ID."""
@@ -211,10 +265,10 @@ class DocumentMetadataStore:
             "quarantined_at": utc_now().isoformat(),
         }
         with self._lock:
-            self._quarantine[document_id] = payload
             self._atomic_write_json(
                 f"quarantine_records/{safe_job}/{document_id}.json", payload
             )
+            self._quarantine[document_id] = payload
 
     def get_quarantine_record(self, document_id: str) -> dict[str, Any] | None:
         """Return quarantine metadata for one document ID."""

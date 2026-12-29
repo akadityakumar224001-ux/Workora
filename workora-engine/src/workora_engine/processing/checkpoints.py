@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from workora_engine.core.exceptions import ErrorCode, InfrastructureError, ProcessingError
+from workora_engine.core.exceptions import (
+    ErrorCode,
+    InfrastructureError,
+    ProcessingError,
+    SecurityError,
+)
 from workora_engine.core.models import ExecutionId, JobId, canonical_sha256, utc_now
 from workora_engine.processing.models import (
     CHECKPOINT_FORMAT_VERSION,
@@ -16,6 +21,8 @@ from workora_engine.processing.models import (
     StageId,
 )
 from workora_engine.storage.interfaces import StorageBackend
+from workora_engine.storage.tenant import tenant_storage_prefix
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,9 +101,14 @@ class CheckpointManager:
         """Load and validate a checkpoint; returns invalid on any tamper/drift/missing ref."""
         # Probe expected storage key using LocalStorageBackend convention via save key formula.
         safe_name = self.checkpoint_name(stage_id).replace(".", "_")
-        storage_key = (
+        rel_key = (
             f"tmp/{job_id.value}/{source_execution_id.value}/"
             f"cp_{stage_id.value.lower()}/{safe_name}"
+        )
+        storage_key = (
+            f"{tenant_storage_prefix(self._storage.context.tenant_id)}{rel_key}"
+            if isinstance(self._storage, TenantScopedStorageBackend)
+            else rel_key
         )
         if not self._storage.exists(storage_key):
             return CheckpointVerificationResult(
@@ -121,9 +133,26 @@ class CheckpointManager:
             return CheckpointVerificationResult(
                 valid=False,
                 checkpoint=None,
-                reason="Checkpoint root is not a JSON object.",
+                reason="Checkpoint payload must be a JSON object.",
                 storage_key=storage_key,
             )
+        if data.get("job_id") != job_id.value or data.get("execution_id") != (
+            source_execution_id.value
+        ):
+            return CheckpointVerificationResult(
+                valid=False,
+                checkpoint=None,
+                reason="Checkpoint job or execution identity mismatch.",
+                storage_key=storage_key,
+            )
+        if isinstance(self._storage, TenantScopedStorageBackend):
+            meta_tid = (data.get("lineage_metadata") or {}).get("tenant_id")
+            if meta_tid is not None and meta_tid != self._storage.context.tenant_id:
+                raise SecurityError(
+                    "Checkpoint tenant ownership mismatch.",
+                    code=ErrorCode.ACCESS_VIOLATION,
+                    customer_message="Access denied.",
+                )
 
         try:
             version = str(data["checkpoint_version"])

@@ -46,7 +46,12 @@ from workora_engine.services.reporting.profiling_models import (
     RecommendationStatus,
     TransformationStepRecord,
 )
-from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    assert_registry_context_match,
+    require_verified_tenant_context,
+)
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
 
 _ALLOWED_OPS = frozenset(PreparationOperation)
 
@@ -155,16 +160,35 @@ def prepare_dataset(
     profile: DatasetProfilingReport,
     plan: PreparationPlan,
     open_chunks: Callable[[], Iterator[SourceRecordChunk]],
-    storage: LocalStorageBackend,
+    storage: TenantScopedStorageBackend,
     job_id: JobId,
     execution_id: ExecutionId,
+    tenant_context: TenantExecutionContext,
     max_output_bytes: int = 512 * 1024 * 1024,
 ) -> PreparedDatasetRecord:
-    """Apply ONLY approved declarative preparation rules into a NEW immutable CSV artifact."""
+    """Apply ONLY approved declarative preparation rules into a NEW immutable CSV artifact.
+
+    Unconditionally requires a verified `TenantExecutionContext` and matching
+    `TenantScopedStorageBackend` (no caller-controlled operator-mode bypass).
+    """
     if not source.sha256:
         raise SecurityError(
             "Cannot prepare source without verified SHA-256 checksum.",
             code=ErrorCode.SOURCE_INTEGRITY_FAILED,
+        )
+    ctx = require_verified_tenant_context(tenant_context)
+    if not isinstance(storage, TenantScopedStorageBackend):
+        raise SecurityError(
+            "TenantScopedStorageBackend is strictly required for dataset preparation.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied.",
+        )
+    assert_registry_context_match(storage.context, ctx, label="prepare_dataset")
+    if storage.root_dir.is_symlink() or storage.tenant_root_dir.is_symlink():
+        raise SecurityError(
+            "Storage root must not be a symlink.",
+            code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+            customer_message="Access denied.",
         )
 
     prepared_id = PreparedDatasetId.generate()
@@ -299,8 +323,16 @@ def prepare_dataset(
         )
     )
 
-    output_key = f"prepared/{job_id.value}/{prepared_id.value}.csv"
-    target_path = resolve_safe_path(storage.root_dir, output_key)
+    inner_key = f"prepared/{job_id.value}/{prepared_id.value}.csv"
+    output_key = f"tenants/{ctx.tenant_id}/{inner_key}"
+    prepared_dir = storage.tenant_root_dir / "prepared"
+    if prepared_dir.is_symlink():
+        raise SecurityError(
+            "Prepared output directory must not be a symlink.",
+            code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+            customer_message="Access denied.",
+        )
+    target_path = resolve_safe_path(storage.tenant_root_dir, inner_key)
     target_path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(target_path.parent, 0o700)
 

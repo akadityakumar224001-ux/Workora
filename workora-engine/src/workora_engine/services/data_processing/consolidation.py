@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import os
-import shutil
 import time
 import tracemalloc
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 from workora_engine.core.config import LimitsConfig
+from workora_engine.core.security import safe_rmtree_under_root
 from workora_engine.core.exceptions import (
     DataError,
     ErrorCode,
@@ -56,6 +56,7 @@ from workora_engine.services.data_processing.writers import (
     write_json_file,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant_local import require_isolated_local_storage
 
 _logger = get_logger("services.data_processing.consolidation")
 _ISSUE_HEADERS: tuple[str, ...] = (
@@ -285,6 +286,7 @@ def consolidate_datasets(
     completed_fingerprints: set[str] | None = None,
 ) -> ConsolidationResult:
     """Standardise and consolidate multiple validated datasets with atomic publication."""
+    storage_root = require_isolated_local_storage(storage, label="consolidation")
     if not sources:
         raise InputError(
             "Consolidation requires at least one source dataset.",
@@ -464,9 +466,9 @@ def consolidate_datasets(
     )
 
     staging_dir = (
-        storage.root_dir / "tmp" / resolved_job_id.value / resolved_exec_id.value / "staging"
+        storage_root / "tmp" / resolved_job_id.value / resolved_exec_id.value / "staging"
     )
-    output_dir = storage.root_dir / "outputs" / resolved_job_id.value / resolved_exec_id.value
+    output_dir = storage_root / "outputs" / resolved_job_id.value / resolved_exec_id.value
     staging_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(staging_dir, 0o700)
 
@@ -939,7 +941,7 @@ def consolidate_datasets(
             ref = _publish_staged_file(
                 stats.path,
                 output_dir / dest_name,
-                storage_root=storage.root_dir,
+                storage_root=storage_root,
                 artifact_id=art_id,
                 fmt=fmt,
                 stats=stats,
@@ -970,7 +972,7 @@ def consolidate_datasets(
         manifest_ref = _publish_staged_file(
             manifest_stats.path,
             output_dir / "manifest.json",
-            storage_root=storage.root_dir,
+            storage_root=storage_root,
             artifact_id="execution_manifest",
             fmt="json",
             stats=manifest_stats,
@@ -993,10 +995,10 @@ def consolidate_datasets(
             if writer is not None:
                 writer.abort()
         if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
+            safe_rmtree_under_root(storage_root, staging_dir)
         # Never leave partial outputs behind when publication did not succeed.
         if not published_successfully and output_dir.exists():
-            shutil.rmtree(output_dir, ignore_errors=True)
+            safe_rmtree_under_root(storage_root, output_dir)
 
         peak_bytes: int | None = None
         if owns_trace:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -12,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from workora_engine.core.config import LimitsConfig, RetryConfig
+from workora_engine.core.security import safe_rmtree_under_root
 from workora_engine.core.exceptions import (
     DataError,
     ErrorCode,
@@ -35,6 +35,7 @@ from workora_engine.processing.models import (
     StageOutput,
 )
 from workora_engine.processing.orchestrator import PipelineOrchestrator, StageHandler
+from workora_engine.privacy.models import EffectivePrivacyPolicy, ProcessingMode
 from workora_engine.schema import (
     ApprovedSchemaDefinition,
     MappingPolicy,
@@ -61,6 +62,7 @@ from workora_engine.services.data_processing import (
 )
 from workora_engine.storage.interfaces import MetadataStore
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant_local import require_isolated_local_storage
 from workora_engine.validation import (
     CustomValidatorRegistry,
     QualityAssessmentConfig,
@@ -85,6 +87,13 @@ class DataProcessingPipelineInputs:
     validator_registry: CustomValidatorRegistry | None = None
     reference_datasets: dict[str, list[dict[str, str]]] | None = None
     dataset_id: str = "consolidated"
+    privacy_policy: EffectivePrivacyPolicy | None = None
+
+    @property
+    def effective_processing_mode(self) -> ProcessingMode:
+        if self.privacy_policy is None:
+            return ProcessingMode.PRIVATE_NO_EXTERNAL_AI
+        return self.privacy_policy.processing_mode
 
     def subconfig_fingerprint(self) -> str:
         return canonical_sha256(
@@ -285,16 +294,15 @@ def _publish_manifest_local(
     ctx: ExecutionContext,
     manifest: PipelineExecutionManifest,
 ) -> str:
+    root = require_isolated_local_storage(storage, label="data_processing_pipeline")
     staging = (
-        storage.root_dir
+        root
         / "tmp"
         / ctx.job_id.value
         / ctx.execution_id.value
         / "pipeline_manifest_staging"
     )
-    out_dir = (
-        storage.root_dir / "outputs" / ctx.job_id.value / ctx.execution_id.value / "pipeline"
-    )
+    out_dir = root / "outputs" / ctx.job_id.value / ctx.execution_id.value / "pipeline"
     staging.mkdir(parents=True, exist_ok=True)
     os.chmod(staging, 0o700)
     published = False
@@ -341,7 +349,7 @@ def _publish_manifest_local(
         # Re-read manifest to verify integrity after atomic move.
         json.loads(m_dest.read_text(encoding="utf-8"))
         published = True
-        return m_dest.relative_to(storage.root_dir).as_posix()
+        return m_dest.relative_to(root).as_posix()
     except (OSError, ValueError) as exc:
         raise InfrastructureError(
             f"Failed to publish pipeline manifest: {type(exc).__name__}",
@@ -351,9 +359,9 @@ def _publish_manifest_local(
         ) from exc
     finally:
         if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+            safe_rmtree_under_root(root, staging)
         if not published and out_dir.exists():
-            shutil.rmtree(out_dir, ignore_errors=True)
+            safe_rmtree_under_root(root, out_dir)
 
 
 def build_data_processing_handlers(
@@ -815,6 +823,7 @@ def run_data_processing_pipeline(
     retry_of_execution_id: ExecutionId | None = None,
 ) -> PipelineExecutionResult:
     """Execute the full E1-E7 data processing pipeline via E8 orchestration."""
+    require_isolated_local_storage(storage, label="run_data_processing_pipeline")
     effective_cfg = replace(pipeline_config, subconfig_fingerprint=inputs.subconfig_fingerprint())
     handlers = build_data_processing_handlers(inputs, storage)
     orchestrator = PipelineOrchestrator(

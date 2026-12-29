@@ -39,6 +39,12 @@ from workora_engine.services.document_extraction import (
 )
 from workora_engine.storage.local import LocalStorageBackend
 
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
 
 def test_end_to_end_dex1_to_dex6_immutability_and_zero_sensitive_logs(tmp_path: Path) -> None:
     secret_iban = "GB29NWBK60161331926819"
@@ -76,7 +82,7 @@ def test_end_to_end_dex1_to_dex6_immutability_and_zero_sensitive_logs(tmp_path: 
         original_filename="alpha_inv.pdf",
         job_id=JobId.generate(),
         storage=storage,
-        metadata_store=DocumentMetadataStore(),
+        metadata_store=DocumentMetadataStore(context=_P181_CTX),
     )
     dex2 = extract_pdf_document(ing, storage=storage)
     dex4 = analyze_document_dex4(dex2)

@@ -33,6 +33,12 @@ from workora_engine.services.document_extraction.preprocessing import (
 )
 from workora_engine.storage.local import LocalStorageBackend
 
+from workora_engine.storage import TenantExecutionContext
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
 
 def _make_blank_or_bar_png(path: Path, *, blank: bool = False) -> tuple[int, int, str, int]:
     w, h = 100, 80
@@ -127,7 +133,7 @@ def test_scenarios_i_j_l_hybrid_routing_and_no_duplication(tmp_path: Path) -> No
         ]
     )
     storage = LocalStorageBackend(tmp_path / "storage")
-    meta = DocumentMetadataStore(tmp_path / "meta")
+    meta = DocumentMetadataStore(tmp_path / "meta", context=_P181_CTX)
     ing = ingest_document_stream(
         io.BytesIO(pdf),
         original_filename="mixed_scan.pdf",
@@ -183,7 +189,7 @@ def test_scenarios_a_k_l_empty_multilang_and_standalone_png(tmp_path: Path) -> N
     img_path = tmp_path / "scan.png"
     _make_blank_or_bar_png(img_path)
     storage = LocalStorageBackend(tmp_path / "storage")
-    meta = DocumentMetadataStore()
+    meta = DocumentMetadataStore(context=_P181_CTX)
     ing = ingest_document_stream(
         io.BytesIO(img_path.read_bytes()),
         original_filename="scan.png",
@@ -241,7 +247,7 @@ def test_scenarios_o_r_s_t_retry_timeout_partial_failure_cancel_and_checkpoints(
         ]
     )
     storage = LocalStorageBackend(tmp_path / "storage")
-    meta = DocumentMetadataStore()
+    meta = DocumentMetadataStore(context=_P181_CTX)
     ing = ingest_document_stream(
         io.BytesIO(pdf),
         original_filename="three_scans.pdf",

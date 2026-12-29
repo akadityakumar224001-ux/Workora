@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import weakref
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Final
+from typing import Final, Iterator, Any
 
 from workora_engine.core.exceptions import ErrorCode, SecurityError
+from workora_engine.core.logging import LogContext, get_logger
+
+_cleanup_logger = get_logger("core.security.cleanup")
+_lifecycle_guard = threading.Lock()
+_lifecycle_locks: weakref.WeakValueDictionary[tuple[str, str, str], Any] = (
+    weakref.WeakValueDictionary()
+)
+_DEFAULT_LIFECYCLE_LOCK_TIMEOUT = 30.0
 
 _SAFE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 _SAFE_FILENAME_CHARS: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9._-]+")
@@ -22,6 +33,50 @@ _WINDOWS_RESERVED_NAMES: Final[frozenset[str]] = frozenset(
     }
 )
 _MAX_FILENAME_LENGTH: Final[int] = 150
+
+
+@contextmanager
+def storage_lifecycle_lock(
+    root_dir: Path,
+    target_path: Path,
+    *,
+    timeout_seconds: float = _DEFAULT_LIFECYCLE_LOCK_TIMEOUT,
+) -> Iterator[None]:
+    """Coordinate local writes and cleanup by root, namespace, and job.
+
+    This is a process-local lock only. Its scope is the first two path components under the
+    verified root (for example, ``tmp/<job_id>``), so unrelated jobs and tenants do not share
+    a lock. A timeout raises ``TimeoutError`` and no filesystem operation is attempted.
+    """
+    if timeout_seconds <= 0:
+        raise ValueError("timeout_seconds must be positive")
+    root = root_dir.resolve()
+    try:
+        parts = target_path.relative_to(root).parts
+    except ValueError as exc:
+        raise SecurityError(
+            "Storage lifecycle target is outside its root.",
+            code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+            customer_message="Access denied.",
+        ) from exc
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        raise SecurityError(
+            "Storage lifecycle target is invalid.",
+            code=ErrorCode.PATH_TRAVERSAL_DETECTED,
+            customer_message="Access denied.",
+        )
+    key = (str(root), parts[0], parts[1] if len(parts) > 1 else "")
+    with _lifecycle_guard:
+        lock = _lifecycle_locks.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _lifecycle_locks[key] = lock
+    if not lock.acquire(timeout=timeout_seconds):
+        raise TimeoutError("Storage lifecycle lock timed out")
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def validate_identifier(value: str, *, label: str = "identifier") -> str:
@@ -165,3 +220,225 @@ def create_isolated_work_dir(base_dir: Path, job_id: str, execution_id: str) -> 
             code=ErrorCode.PATH_TRAVERSAL_DETECTED,
         )
     return final_resolved
+
+
+def _log_safe_cleanup_error(op: str, exc: BaseException) -> None:
+    """Log safe diagnostic error type/errno only (zero paths, tenant IDs, or file contents)."""
+    extra: dict[str, object] = {"error_type": type(exc).__name__}
+    if isinstance(exc, OSError):
+        extra["os_errno"] = exc.errno
+    _cleanup_logger.warning(
+        "Descriptor-relative cleanup encountered an error",
+        extra=LogContext(component="security_cleanup", stage=op).to_extra(**extra),
+    )
+
+
+def rmtree_dir_fd_nofollow(
+    parent_fd: int,
+    name: str,
+    *,
+    _depth: int = 0,
+    max_depth: int = 64,
+) -> tuple[int, int]:
+    """Recursively remove directory `name` under `parent_fd` using dir_fd + O_NOFOLLOW.
+
+    Never descends through symbolic links (symlink entries themselves are unlinked without
+    touching their targets), enforces `max_depth`, tolerates concurrent deletions, and logs
+    only safe error types/errno. Returns `(removed_files, error_count)`.
+    """
+    if _depth > max_depth:
+        _log_safe_cleanup_error("cleanup_depth_exceeded", RuntimeError("max depth exceeded"))
+        return 0, 1
+    if not name or name in {".", ".."} or "/" in name or "\\" in name or "\x00" in name:
+        _log_safe_cleanup_error("cleanup_invalid_name", ValueError("invalid directory name"))
+        return 0, 1
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    removed = 0
+    errors = 0
+    try:
+        cur_fd = os.open(name, dir_flags, dir_fd=parent_fd)
+    except FileNotFoundError:
+        return 0, 0
+    except OSError as exc:
+        _log_safe_cleanup_error("cleanup_open_dir", exc)
+        return 0, 1
+    try:
+        with os.scandir(cur_fd) as it:
+            entries = list(it)
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                sub_removed, sub_errors = rmtree_dir_fd_nofollow(
+                    cur_fd, entry.name, _depth=_depth + 1, max_depth=max_depth
+                )
+                removed += sub_removed
+                errors += sub_errors
+            else:
+                try:
+                    os.unlink(entry.name, dir_fd=cur_fd)
+                    removed += 1
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    errors += 1
+                    _log_safe_cleanup_error("cleanup_unlink", exc)
+    except OSError as exc:
+        errors += 1
+        _log_safe_cleanup_error("cleanup_scan_dir", exc)
+    finally:
+        os.close(cur_fd)
+    try:
+        os.rmdir(name, dir_fd=parent_fd)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        errors += 1
+        _log_safe_cleanup_error("cleanup_rmdir", exc)
+    return removed, errors
+
+
+def _safe_rmtree_under_root_unlocked(
+    root_dir: Path,
+    target_dir: Path,
+    *,
+    max_depth: int = 64,
+) -> tuple[int, int]:
+    """Remove `target_dir` strictly anchored to `root_dir` via dir_fd + O_NOFOLLOW traversal.
+
+    Validates that `root_dir` is not a symlink, walks every intermediate path segment using
+    `O_DIRECTORY | O_NOFOLLOW`, refuses to cross symlinks or leave `root_dir`, and deletes
+    `target_dir` using `rmtree_dir_fd_nofollow()`. Returns `(removed_files, error_count)`.
+    Never raises for missing targets or concurrent deletion races.
+    """
+    if root_dir.is_symlink():
+        _log_safe_cleanup_error("cleanup_root_symlink", SecurityError("root symlink"))
+        return 0, 1
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        root_resolved = root_dir.resolve()
+        rel_parts = target_dir.relative_to(root_resolved).parts
+    except ValueError:
+        try:
+            rel_parts = target_dir.relative_to(root_dir).parts
+        except ValueError as exc:
+            _log_safe_cleanup_error("cleanup_outside_root", exc)
+            return 0, 1
+    if not rel_parts or any(
+        not p or p in {".", ".."} or "/" in p or "\\" in p or "\x00" in p for p in rel_parts
+    ):
+        _log_safe_cleanup_error("cleanup_invalid_relpath", ValueError("invalid relative path"))
+        return 0, 1
+    try:
+        parent_fd = os.open(root_dir, dir_flags)
+    except FileNotFoundError:
+        return 0, 0
+    except OSError as exc:
+        _log_safe_cleanup_error("cleanup_open_root", exc)
+        return 0, 1
+    try:
+        for part in rel_parts[:-1]:
+            try:
+                next_fd = os.open(part, dir_flags, dir_fd=parent_fd)
+            except FileNotFoundError:
+                return 0, 0
+            except OSError as exc:
+                _log_safe_cleanup_error("cleanup_open_intermediate", exc)
+                return 0, 1
+            os.close(parent_fd)
+            parent_fd = next_fd
+        return rmtree_dir_fd_nofollow(parent_fd, rel_parts[-1], max_depth=max_depth)
+    finally:
+        os.close(parent_fd)
+
+
+def safe_rmtree_under_root(
+    root_dir: Path,
+    target_dir: Path,
+    *,
+    max_depth: int = 64,
+    lock_timeout_seconds: float = _DEFAULT_LIFECYCLE_LOCK_TIMEOUT,
+) -> tuple[int, int]:
+    """Delete a directory under a job-scoped local lifecycle lock."""
+    try:
+        with storage_lifecycle_lock(
+            root_dir, target_dir, timeout_seconds=lock_timeout_seconds
+        ):
+            return _safe_rmtree_under_root_unlocked(
+                root_dir, target_dir, max_depth=max_depth
+            )
+    except TimeoutError as exc:
+        _log_safe_cleanup_error("cleanup_lock_timeout", exc)
+        return 0, 1
+    except SecurityError as exc:
+        _log_safe_cleanup_error("cleanup_invalid_boundary", exc)
+        return 0, 1
+
+
+def _safe_unlink_under_root_unlocked(root_dir: Path, target_file: Path) -> tuple[bool, int]:
+    """Unlink one file or symlink without following substituted parent directories."""
+    if root_dir.is_symlink():
+        _log_safe_cleanup_error("unlink_root_symlink", SecurityError("root symlink"))
+        return False, 1
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        root_resolved = root_dir.resolve()
+        rel_parts = target_file.relative_to(root_resolved).parts
+    except ValueError:
+        try:
+            rel_parts = target_file.relative_to(root_dir).parts
+        except ValueError as exc:
+            _log_safe_cleanup_error("unlink_outside_root", exc)
+            return False, 1
+    if not rel_parts or any(
+        not part or part in {".", ".."} or "/" in part or "\\" in part or "\x00" in part
+        for part in rel_parts
+    ):
+        _log_safe_cleanup_error("unlink_invalid_relpath", ValueError("invalid relative path"))
+        return False, 1
+    try:
+        parent_fd = os.open(root_dir, dir_flags)
+    except FileNotFoundError:
+        return False, 0
+    except OSError as exc:
+        _log_safe_cleanup_error("unlink_open_root", exc)
+        return False, 1
+    try:
+        for part in rel_parts[:-1]:
+            try:
+                next_fd = os.open(part, dir_flags, dir_fd=parent_fd)
+            except FileNotFoundError:
+                return False, 0
+            except OSError as exc:
+                _log_safe_cleanup_error("unlink_open_intermediate", exc)
+                return False, 1
+            os.close(parent_fd)
+            parent_fd = next_fd
+        try:
+            os.unlink(rel_parts[-1], dir_fd=parent_fd)
+            return True, 0
+        except FileNotFoundError:
+            return False, 0
+        except OSError as exc:
+            _log_safe_cleanup_error("unlink_file", exc)
+            return False, 1
+    finally:
+        os.close(parent_fd)
+
+
+def safe_unlink_under_root(
+    root_dir: Path,
+    target_file: Path,
+    *,
+    lock_timeout_seconds: float = _DEFAULT_LIFECYCLE_LOCK_TIMEOUT,
+) -> tuple[bool, int]:
+    """Unlink one entry under a job-scoped local lifecycle lock."""
+    try:
+        with storage_lifecycle_lock(
+            root_dir, target_file, timeout_seconds=lock_timeout_seconds
+        ):
+            return _safe_unlink_under_root_unlocked(root_dir, target_file)
+    except TimeoutError as exc:
+        _log_safe_cleanup_error("unlink_lock_timeout", exc)
+        return False, 1
+    except SecurityError as exc:
+        _log_safe_cleanup_error("unlink_invalid_boundary", exc)
+        return False, 1

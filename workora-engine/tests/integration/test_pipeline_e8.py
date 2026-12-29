@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from workora_engine.cli.main import main
+from workora_engine.storage import TenantExecutionContext
+
 from workora_engine.core.config import RetryConfig, load_app_config
 from workora_engine.core.exceptions import ErrorCode, InfrastructureError, ProcessingError
 from workora_engine.core.models import ExecutionId, JobId
@@ -36,6 +38,14 @@ from workora_engine.services.data_processing import (
 )
 from workora_engine.storage import LocalMetadataStore, LocalStorageBackend
 from workora_engine.validation import load_quality_config
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -107,7 +117,7 @@ def test_full_e8_pipeline_e1_to_e7_and_duplicate_protection(tmp_path: Path) -> N
     )
     orig_bytes = src_a.read_bytes()
     store = LocalStorageBackend(tmp_path / "ws")
-    meta = LocalMetadataStore(tmp_path / "ws" / "metadata")
+    meta = LocalMetadataStore(tmp_path / "ws" / "metadata", context=_P181_CTX)
     inputs = _make_inputs(with_dedup=True, recon_b=src_b)
     p_cfg = PipelineConfig(reexecution_policy=ReexecutionPolicy.REJECT_DUPLICATE)
 
@@ -176,7 +186,7 @@ def test_input_rejection_mapping_failure_quality_failure_and_optional_skip(
     tmp_path: Path,
 ) -> None:
     store = LocalStorageBackend(tmp_path / "ws")
-    meta = LocalMetadataStore()
+    meta = LocalMetadataStore(context=_P181_CTX)
     inputs = _make_inputs(with_dedup=False)
 
     # Empty CSV -> INPUT_REJECTED (not COMPLETED!).
@@ -235,7 +245,7 @@ def test_input_rejection_mapping_failure_quality_failure_and_optional_skip(
 def test_retry_checkpoint_recovery_cancellation_and_publication_failure(tmp_path: Path) -> None:
     sample = _write_clean_csv(tmp_path / "src.csv", "005")
     store = LocalStorageBackend(tmp_path / "ws")
-    meta = LocalMetadataStore()
+    meta = LocalMetadataStore(context=_P181_CTX)
     jid = JobId.generate()
     exec1 = ExecutionId.generate()
 
@@ -340,7 +350,9 @@ def test_final_validation_detects_tampered_artifact_hash(tmp_path: Path) -> None
         return out
 
     handlers[StageId.DATA_QUALITY_ASSESSMENT] = _tamper_after_q
-    orch = PipelineOrchestrator(PipelineConfig(), handlers, storage=store)
+    orch = PipelineOrchestrator(
+        PipelineConfig(), handlers, storage=store, tenant_context=_P181_CTX
+    )
     res = orch.run((sample,))
     assert res.job_record.status is JobStatus.FAILED
     assert StageId.FINAL_VALIDATION.value in res.job_record.failed_stages
@@ -350,7 +362,7 @@ def test_concurrent_execution_isolation_and_cli_run_pipeline(tmp_path: Path) -> 
     f1 = _write_clean_csv(tmp_path / "job1.csv", "011")
     f2 = _write_clean_csv(tmp_path / "job2.csv", "022")
     store = LocalStorageBackend(tmp_path / "conc_ws")
-    meta = LocalMetadataStore(tmp_path / "conc_ws" / "metadata")
+    meta = LocalMetadataStore(tmp_path / "conc_ws" / "metadata", context=_P181_CTX)
     inputs = _make_inputs(with_dedup=False)
     cfg = PipelineConfig(resources=ResourceLimits(max_concurrent_jobs=2))
     results: list[object] = []
@@ -397,6 +409,7 @@ def test_concurrent_execution_isolation_and_cli_run_pipeline(tmp_path: Path) -> 
             str(cli_src),
         ],
         stdout=out_buf,
+        tenant_context=_TEST_CTX,
     )
     assert rc == 0
     payload = json.loads(out_buf.getvalue())

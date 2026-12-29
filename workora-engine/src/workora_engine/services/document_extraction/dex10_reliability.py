@@ -16,7 +16,7 @@ import hashlib
 import json
 import os
 import re
-import shutil
+from workora_engine.core.security import safe_rmtree_under_root
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,10 +39,60 @@ from workora_engine.services.document_extraction.dex8_models import (
     DocumentExecStatus,
 )
 from workora_engine.services.document_extraction.dex8_orchestrator import Dex8BatchOrchestrator
-from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant import (
+    TENANT_NAMESPACE_ROOT,
+    TenantExecutionContext,
+    is_key_owned_by_tenant,
+    require_verified_tenant_context,
+)
+from workora_engine.storage.tenant_local import TenantScopedStorageBackend
 
 _LOG_CTRL_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f]+")
 _STAGE_PREFIXES: Final[tuple[str, ...]] = (".dex9_stage_", ".docstage_", ".tmp_")
+
+
+def _require_tenant_owned_storage(
+    storage: object,
+    *,
+    context: TenantExecutionContext,
+    registry: ArtifactRegistry | None = None,
+) -> tuple[TenantScopedStorageBackend, TenantExecutionContext]:
+    """Fail closed unless `storage` is a verified `TenantScopedStorageBackend` matching context."""
+    ctx = require_verified_tenant_context(context)
+    if not isinstance(storage, TenantScopedStorageBackend):
+        raise SecurityError(
+            "DEX-10 requires a TenantScopedStorageBackend; generic storage rejected.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied.",
+        )
+    st_ctx = require_verified_tenant_context(storage.context)
+    if st_ctx.tenant_id != ctx.tenant_id:
+        raise SecurityError(
+            "Storage backend tenant does not match verified execution context.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied.",
+        )
+    if st_ctx.org_id is not None and ctx.org_id is not None and st_ctx.org_id != ctx.org_id:
+        raise SecurityError(
+            "Storage backend organisation does not match verified execution context.",
+            code=ErrorCode.ACCESS_VIOLATION,
+            customer_message="Access denied.",
+        )
+    if registry is not None:
+        reg_ctx = require_verified_tenant_context(registry.context)
+        if reg_ctx.tenant_id != ctx.tenant_id:
+            raise SecurityError(
+                "ArtifactRegistry tenant does not match verified execution context.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="Access denied.",
+            )
+        if reg_ctx.org_id is not None and ctx.org_id is not None and reg_ctx.org_id != ctx.org_id:
+            raise SecurityError(
+                "ArtifactRegistry organisation does not match verified execution context.",
+                code=ErrorCode.ACCESS_VIOLATION,
+                customer_message="Access denied.",
+            )
+    return storage, ctx
 
 
 def sanitize_log_text(value: str, *, max_len: int = 200) -> str:
@@ -100,11 +150,15 @@ class OrphanCleanupResult:
 
 
 def scan_and_clean_orphan_staging(
-    storage: LocalStorageBackend, *, dry_run: bool = True
+    storage: TenantScopedStorageBackend,
+    *,
+    context: TenantExecutionContext,
+    dry_run: bool = True,
 ) -> OrphanCleanupResult:
-    """Detect (and optionally remove) orphaned staging/temp dirs inside `storage.root_dir`."""
+    """Detect (and optionally remove) orphaned staging dirs strictly inside tenant storage."""
+    tenant_storage, _ctx = _require_tenant_owned_storage(storage, context=context)
     found: list[Path] = []
-    root = storage.root_dir
+    root = tenant_storage.tenant_root_dir
     for entry in sorted(root.iterdir()):
         if entry.is_symlink():
             continue
@@ -118,9 +172,10 @@ def scan_and_clean_orphan_staging(
         rel_names.append(path.name)
         sz = sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
         if not dry_run:
-            shutil.rmtree(path, ignore_errors=False)
-            deleted += 1
-            reclaimed += sz
+            _cnt, del_errs = safe_rmtree_under_root(root, path)
+            if del_errs == 0:
+                deleted += 1
+                reclaimed += sz
     return OrphanCleanupResult(
         dry_run=dry_run,
         found_paths=tuple(rel_names),
@@ -204,11 +259,16 @@ class DexOperationalDiagnosticReport:
 def inspect_dex_batch_diagnostics(
     batch: Dex8BatchRecord,
     *,
-    storage: LocalStorageBackend,
+    storage: TenantScopedStorageBackend,
+    context: TenantExecutionContext,
     registry: ArtifactRegistry | None = None,
     package_id: str | None = None,
 ) -> DexOperationalDiagnosticReport:
-    """Inspect batch state, live checkpoints, orphans & published artifacts (read-only)."""
+    """Inspect batch state, live checkpoints, orphans & artifacts strictly within tenant scope."""
+    tenant_storage, ctx = _require_tenant_owned_storage(
+        storage, context=context, registry=registry
+    )
+    iso_storage = tenant_storage.as_isolated_backend()
     completed_stages: set[str] = set()
     failed_docs: list[dict[str, str]] = []
     cp_findings: list[dict[str, str]] = []
@@ -231,8 +291,8 @@ def inspect_dex_batch_diagnostics(
                 }
             )
 
-    # Live-verify DEX-8 checkpoint envelopes under tmp/<job>/<exec>/dex8cp_*
-    cp_root = storage.root_dir / "tmp" / batch.job_id / batch.execution_id
+    # Live-verify DEX-8 checkpoint envelopes strictly inside tenant tmp/<job>/<exec>/dex8cp_*
+    cp_root = tenant_storage.tenant_root_dir / "tmp" / batch.job_id / batch.execution_id
     corrupt_cp = False
     if cp_root.exists() and not cp_root.is_symlink():
         for cp_dir in sorted(cp_root.iterdir()):
@@ -262,12 +322,14 @@ def inspect_dex_batch_diagnostics(
                 cp_findings.append({"checkpoint_dir": cp_dir.name, "status": "CORRUPTED"})
                 corrupt_cp = True
 
-    orphans = scan_and_clean_orphan_staging(storage, dry_run=True).found_paths
+    orphans = scan_and_clean_orphan_staging(
+        tenant_storage, context=ctx, dry_run=True
+    ).found_paths
 
     art_findings: list[DexArtifactIntegrityFinding] = []
     pkg_ok: bool | None = None
     if registry is not None and package_id is not None:
-        pkg = registry.get_package(package_id)
+        pkg = registry.get_package(package_id, context=ctx)
         if pkg is None:
             pkg_ok = False
             art_findings.append(
@@ -276,14 +338,24 @@ def inspect_dex_batch_diagnostics(
         else:
             pkg_ok = True
             for aid in pkg.artifact_ids:
-                art = registry.get_artifact(aid)
+                art = registry.get_artifact(aid, context=ctx)
                 if art is None:
                     pkg_ok = False
                     art_findings.append(
                         DexArtifactIntegrityFinding(aid, "unknown", "MISSING", "Missing registry row.")  # noqa: E501
                     )
                     continue
-                if not storage.exists(art.storage_key):
+                if art.storage_key.startswith(f"{TENANT_NAMESPACE_ROOT}/"):
+                    if not is_key_owned_by_tenant(art.storage_key, ctx.tenant_id):
+                        raise SecurityError(
+                            "Cross-tenant artifact storage key rejected by DEX-10.",
+                            code=ErrorCode.ACCESS_VIOLATION,
+                            customer_message="Access denied.",
+                        )
+                    exists_ok = tenant_storage.exists(art.storage_key)
+                else:
+                    exists_ok = iso_storage.exists(art.storage_key)
+                if not exists_ok:
                     pkg_ok = False
                     art_findings.append(
                         DexArtifactIntegrityFinding(
@@ -291,7 +363,12 @@ def inspect_dex_batch_diagnostics(
                         )
                     )
                     continue
-                actual_sha = hashlib.sha256(storage.retrieve_intermediate(art.storage_key)).hexdigest()  # noqa: E501
+                raw_bytes = (
+                    tenant_storage.retrieve_intermediate(art.storage_key)
+                    if art.storage_key.startswith(f"{TENANT_NAMESPACE_ROOT}/")
+                    else iso_storage.retrieve_intermediate(art.storage_key)
+                )
+                actual_sha = hashlib.sha256(raw_bytes).hexdigest()
                 if actual_sha != art.sha256:
                     pkg_ok = False
                     art_findings.append(

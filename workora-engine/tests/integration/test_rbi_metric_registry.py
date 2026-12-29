@@ -42,7 +42,13 @@ from workora_engine.services.reporting import (
     RelationshipId,
     validate_metric_definition,
 )
+
+from workora_engine.storage import TenantExecutionContext
 from workora_engine.storage.local import LocalStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="tenant_a", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _make_sample_metric(
@@ -79,7 +85,7 @@ def test_registry_lifecycle_immutability_tenant_isolation_export_and_backup(
     tmp_path: Path,
 ) -> None:
     storage = LocalStorageBackend(tmp_path / "ws")
-    reg = MetricRegistry(persist_dir=storage.root_dir)
+    reg = MetricRegistry(persist_dir=storage.root_dir, context=_P181_CTX)
 
     rev = _make_sample_metric("net_revenue")
     reg.register_metric(rev, actor="analyst")
@@ -133,7 +139,7 @@ def test_registry_lifecycle_immutability_tenant_isolation_export_and_backup(
 
     # Export / import round-trip resets imported definitions to DRAFT & validates!
     exported = reg.export_definitions_json([rev_app])
-    reg2 = MetricRegistry()
+    reg2 = MetricRegistry(context=_P181_CTX)
     imported = reg2.import_definitions_json(exported, actor="importer")
     assert len(imported) == 1
     assert imported[0].status is MetricStatus.DRAFT
@@ -142,7 +148,7 @@ def test_registry_lifecycle_immutability_tenant_isolation_export_and_backup(
         reg2.import_definitions_json('[{"bad": 1}]')
 
     # Reload from disk + E10 backup covers registry/reporting_metrics/ automatically.
-    reloaded = MetricRegistry(persist_dir=storage.root_dir)
+    reloaded = MetricRegistry(persist_dir=storage.root_dir, context=_P181_CTX)
     assert reloaded.get_metric(rev_app.metric_id).status is MetricStatus.DEPRECATED
     assert len(reg.get_audit_log()) >= 6
     bkp = create_metadata_backup(storage.root_dir, tmp_path / "bkp")

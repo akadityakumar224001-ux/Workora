@@ -1,0 +1,23 @@
+[
+  {
+    "event_id": "EV-01",
+    "posting_date": "2026-01-05",
+    "account": "4000-REV",
+    "amount": "500.00",
+    "currency": "USD"
+  },
+  {
+    "event_id": "EV-02",
+    "posting_date": "2026-01-10",
+    "account": "4000-REV",
+    "amount": "-50.25",
+    "currency": "USD"
+  },
+  {
+    "event_id": "EV-03",
+    "posting_date": "2026-01-12",
+    "account": "5000-COGS",
+    "amount": "200.00",
+    "currency": "USD"
+  }
+]

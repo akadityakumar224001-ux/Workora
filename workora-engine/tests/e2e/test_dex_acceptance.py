@@ -65,6 +65,16 @@ from workora_engine.services.document_extraction import (
     validate_documents_dex6,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _make_pdf_invoice(
@@ -126,7 +136,7 @@ def _run_full_doc(tmp_path: Path, pdf_bytes: bytes, filename: str = "inv.pdf"):
         original_filename=filename,
         job_id=JobId.generate(),
         storage=storage,
-        metadata_store=DocumentMetadataStore(),
+        metadata_store=DocumentMetadataStore(context=_P181_CTX),
     )
     dex2 = extract_pdf_document(ing, storage=storage)
     dex4 = analyze_document_dex4(dex2)
@@ -137,8 +147,10 @@ def _run_full_doc(tmp_path: Path, pdf_bytes: bytes, filename: str = "inv.pdf"):
 
 def test_scenario_a_simple_20_invoice_batch_and_contracts(tmp_path: Path) -> None:
     storage = LocalStorageBackend(tmp_path / "st")
-    registry = ArtifactRegistry(tmp_path / "reg")
-    orch = Dex8BatchOrchestrator(storage, config=Dex8BatchConfig(max_concurrent_documents=4))
+    registry = ArtifactRegistry(tmp_path / "reg", context=_TEST_TENANT_CTX)
+    orch = Dex8BatchOrchestrator(
+        storage, config=Dex8BatchConfig(max_concurrent_documents=4), tenant_context=_P181_CTX
+    )
 
     inputs = tuple(
         BatchDocumentInput(
@@ -208,7 +220,9 @@ def test_scenario_a_simple_20_invoice_batch_and_contracts(tmp_path: Path) -> Non
 
 def test_scenario_b_mixed_quality_30_document_batch(tmp_path: Path) -> None:
     storage = LocalStorageBackend(tmp_path / "st")
-    orch = Dex8BatchOrchestrator(storage, config=Dex8BatchConfig(max_concurrent_documents=2))
+    orch = Dex8BatchOrchestrator(
+        storage, config=Dex8BatchConfig(max_concurrent_documents=2), tenant_context=_P181_CTX
+    )
     inputs: list[BatchDocumentInput] = []
     # 18 clean invoices
     for i in range(1, 19):
@@ -246,14 +260,15 @@ def test_scenario_b_mixed_quality_30_document_batch(tmp_path: Path) -> None:
     assert res.completed_documents == 19  # 18 clean + dup_a (dup_b rejected as DUPLICATE_CONTENT)
     assert res.rejected_documents == 7  # 6 invalid/malicious + 1 duplicate content SHA-256
     assert res.review_required_documents == 4
-    diag = inspect_dex_batch_diagnostics(res, storage=storage)
+    tenant_storage = TenantScopedStorageBackend(tmp_path / "st", _TEST_TENANT_CTX)
+    diag = inspect_dex_batch_diagnostics(res, storage=tenant_storage, context=_TEST_TENANT_CTX)
     assert diag.total_documents == 30
     assert not diag.orphan_staging_dirs
 
 
 def test_scenario_c_complex_multi_currency_multipage_credit_debit(tmp_path: Path) -> None:
     storage = LocalStorageBackend(tmp_path / "st")
-    registry = ArtifactRegistry(tmp_path / "reg")
+    registry = ArtifactRegistry(tmp_path / "reg", context=_TEST_TENANT_CTX)
 
     p_gbp = _make_pdf_invoice(inv_no="MP-GBP-1", currency="GBP", extra_pages=2)
     p_eur = _make_pdf_invoice(
@@ -357,7 +372,7 @@ def test_scenario_d_human_correction_ambiguous_date_and_audit_lineage(tmp_path: 
     assert orig_rec.dates.invoice_date.status is FieldStatus.AMBIGUOUS
 
     storage = LocalStorageBackend(tmp_path / "st")
-    registry = ArtifactRegistry(tmp_path / "reg")
+    registry = ArtifactRegistry(tmp_path / "reg", context=_TEST_TENANT_CTX)
     derived = review.get_derived_record(case.review_case_id, actor=sup)
     pkg = package_and_publish_dex9(
         (Dex9DocumentInput("bat_d", orig_rec.document_info.document_id, orig_rec.source_sha256, "COMPLETED", 1, "NATIVE", derived, new_rep, case),),  # noqa: E501
@@ -369,9 +384,12 @@ def test_scenario_d_human_correction_ambiguous_date_and_audit_lineage(tmp_path: 
 
 
 def test_scenario_e_interruption_recovery_and_scenario_f_integrity_failure(tmp_path: Path) -> None:
-    storage = LocalStorageBackend(tmp_path / "st")
-    registry = ArtifactRegistry(tmp_path / "reg")
-    orch = Dex8BatchOrchestrator(storage, config=Dex8BatchConfig(max_concurrent_documents=1))
+    tenant_storage = TenantScopedStorageBackend(tmp_path / "st", _TEST_TENANT_CTX)
+    storage = tenant_storage.as_isolated_backend()
+    registry = ArtifactRegistry(tmp_path / "reg", context=_TEST_TENANT_CTX)
+    orch = Dex8BatchOrchestrator(
+        storage, config=Dex8BatchConfig(max_concurrent_documents=1), tenant_context=_P181_CTX
+    )
 
     # Scenario E: cancel mid-queue, then resume cleanly without duplicates!
     b = orch.create_batch(
@@ -402,7 +420,13 @@ def test_scenario_e_interruption_recovery_and_scenario_f_integrity_failure(tmp_p
     )
     art = pkg_v1.artifact_records[0]
     (storage.root_dir / art.storage_key).write_bytes(b"TAMPERED")
-    diag = inspect_dex_batch_diagnostics(b_res, storage=storage, registry=registry, package_id=pkg_v1.package_id)  # noqa: E501
+    diag = inspect_dex_batch_diagnostics(
+        b_res,
+        storage=tenant_storage,
+        context=_TEST_TENANT_CTX,
+        registry=registry,
+        package_id=pkg_v1.package_id,
+    )  # noqa: E501
     assert diag.package_integrity_passed is False
     with pytest.raises(ProcessingError):
         retrieve_verified_artifact(pkg_v1.package_id, art.artifact_id, registry=registry, storage=storage)  # noqa: E501
@@ -415,5 +439,11 @@ def test_scenario_e_interruption_recovery_and_scenario_f_integrity_failure(tmp_p
     )
     assert pkg_v2.version_number == 2
     assert registry.get_package(pkg_v1.package_id) is not None
-    diag_v2 = inspect_dex_batch_diagnostics(b_res, storage=storage, registry=registry, package_id=pkg_v2.package_id)  # noqa: E501
+    diag_v2 = inspect_dex_batch_diagnostics(
+        b_res,
+        storage=tenant_storage,
+        context=_TEST_TENANT_CTX,
+        registry=registry,
+        package_id=pkg_v2.package_id,
+    )  # noqa: E501
     assert diag_v2.package_integrity_passed is True

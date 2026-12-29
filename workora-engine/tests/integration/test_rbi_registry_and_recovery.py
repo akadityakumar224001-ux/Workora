@@ -24,14 +24,18 @@ from workora_engine.services.reporting import (
     SourceValidationStatus,
     VersionIntent,
 )
-from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _setup(tmp_path: Path, cfg: RbiIngestionConfig | None = None) -> tuple[
-    LocalStorageBackend, ReportingIngestionService
+    TenantScopedStorageBackend, ReportingIngestionService
 ]:
-    storage = LocalStorageBackend(tmp_path / "ws")
-    return storage, ReportingIngestionService(storage, config=cfg)
+    storage = TenantScopedStorageBackend(tmp_path / "ws", _P181_CTX)
+    return storage, ReportingIngestionService(storage, config=cfg, tenant_context=_P181_CTX)
 
 
 def test_all_six_submission_kinds_and_version_lineage(tmp_path: Path) -> None:
@@ -163,7 +167,7 @@ def test_all_six_submission_kinds_and_version_lineage(tmp_path: Path) -> None:
     assert r_conf.sources[0].validation_issues[0].error_code is ErrorCode.CONFLICTING_SOURCE_VERSION
 
     # Registry reloads identically from disk & E10 backup captures registry/reporting_sources/.
-    reloaded = ReportingSourceRegistry(persist_dir=storage.root_dir)
+    reloaded = ReportingSourceRegistry(persist_dir=storage.root_dir, context=_P181_CTX)
     ds_reloaded = reloaded.get_dataset(ds_id)
     assert ds_reloaded.status is DatasetStatus.PARTIAL  # conflict rejected row recorded
     assert ds_reloaded.latest_version == 5

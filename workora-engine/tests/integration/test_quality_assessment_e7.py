@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 from workora_engine.cli.main import main
+from workora_engine.storage import TenantExecutionContext
+
 from workora_engine.core.config import load_app_config
 from workora_engine.core.exceptions import ErrorCode, InfrastructureError
 from workora_engine.core.models import ExecutionId, JobId
@@ -48,6 +50,10 @@ from workora_engine.validation import (
     RuleType,
     assess_data_quality,
     load_quality_config,
+)
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -317,6 +323,7 @@ def test_cli_assess_quality_clean_and_critical_exit_codes(tmp_path: Path) -> Non
             str(clean_csv),
         ],
         stdout=out_ok,
+        tenant_context=_TEST_CTX,
     )
     assert rc_ok == 0
     payload_ok = json.loads(out_ok.getvalue())
@@ -342,6 +349,7 @@ def test_cli_assess_quality_clean_and_critical_exit_codes(tmp_path: Path) -> Non
             str(bad_csv),
         ],
         stdout=out_bad,
+        tenant_context=_TEST_CTX,
     )
     assert rc_bad == 1
     payload_bad = json.loads(out_bad.getvalue())

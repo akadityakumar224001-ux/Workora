@@ -24,7 +24,12 @@ from workora_engine.services.reporting import (
     SourceValidationStatus,
     WorksheetSelectionPolicy,
 )
-from workora_engine.storage.local import LocalStorageBackend
+
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _build_xlsx(
@@ -138,8 +143,8 @@ def _build_xlsx(
 def _make_service(
     tmp_path: Path, *, config: RbiIngestionConfig | None = None
 ) -> ReportingIngestionService:
-    storage = LocalStorageBackend(tmp_path / "workspace")
-    return ReportingIngestionService(storage, config=config)
+    storage = TenantScopedStorageBackend(tmp_path / "workspace", _P181_CTX)
+    return ReportingIngestionService(storage, config=config, tenant_context=_P181_CTX)
 
 
 def test_ingest_csv_bom_multiline_semicolon_and_stream_chunks(tmp_path: Path) -> None:

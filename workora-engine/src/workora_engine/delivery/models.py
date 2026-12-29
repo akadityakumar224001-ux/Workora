@@ -119,6 +119,7 @@ class ArtifactRecord:
     replaced_by_artifact_id: str | None = None
     version_reason: str = DeliveryReason.ORIGINAL_EXECUTION.value
     record_count: int | None = None
+    tenant_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -146,6 +147,25 @@ class ArtifactRecord:
             "parent_artifact_id": self.parent_artifact_id,
             "replaced_by_artifact_id": self.replaced_by_artifact_id,
             "version_reason": self.version_reason,
+            "record_count": self.record_count,
+            "tenant_id": self.tenant_id,
+        }
+
+    def to_customer_safe_dict(self) -> dict[str, Any]:
+        """Return artifact metadata without exposing internal storage keys or paths."""
+        return {
+            "artifact_id": self.artifact_id,
+            "job_id": self.job_id,
+            "artifact_name": self.artifact_name,
+            "artifact_type": self.artifact_type.value,
+            "file_format": self.file_format,
+            "mime_type": self.mime_type,
+            "size_bytes": self.size_bytes,
+            "sha256": self.sha256,
+            "created_at": self.created_at.isoformat(),
+            "artifact_version": self.artifact_version,
+            "validation_status": self.validation_status.value,
+            "publication_status": self.publication_status.value,
             "record_count": self.record_count,
         }
 
@@ -333,6 +353,7 @@ class PackageRecord:
     publication_status: PublicationStatus
     created_at: datetime = field(default_factory=utc_now)
     retention_until: datetime | None = None
+    tenant_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -359,6 +380,7 @@ class PackageRecord:
             "retention_until": (
                 self.retention_until.isoformat() if self.retention_until is not None else None
             ),
+            "tenant_id": self.tenant_id,
         }
 
 

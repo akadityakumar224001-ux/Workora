@@ -18,6 +18,11 @@ from workora_engine.delivery import (
     PackageRecord,
     PublicationStatus,
 )
+from workora_engine.storage import TenantExecutionContext
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _art(
@@ -48,6 +53,7 @@ def _art(
         lineage_ref=f"{exec_id}:consolidate",
         validation_status=ArtifactValidationStatus.VALID,
         publication_status=PublicationStatus.PUBLISHED,
+        tenant_id=_TEST_CTX.tenant_id,
     )
 
 
@@ -83,12 +89,13 @@ def _pkg(
         total_size_bytes=100,
         artifact_ids=("art_1",),
         publication_status=PublicationStatus.PUBLISHED,
+        tenant_id=_TEST_CTX.tenant_id,
     )
 
 
 def test_registry_crud_duplicates_validation_and_reload(tmp_path: Path) -> None:
     rdir = tmp_path / "registry"
-    reg = ArtifactRegistry(rdir)
+    reg = ArtifactRegistry(rdir, context=_TEST_CTX)
     a1 = _art("art_1")
     reg.register_artifact(a1)
 
@@ -120,7 +127,7 @@ def test_registry_crud_duplicates_validation_and_reload(tmp_path: Path) -> None:
     assert a1_after is not None and a1_after.replaced_by_artifact_id == "art_2"
 
     # Reload from disk and verify persistence & filters.
-    reg2 = ArtifactRegistry(rdir)
+    reg2 = ArtifactRegistry(rdir, context=_TEST_CTX)
     assert reg2.get_artifact("art_1") is not None
     assert len(reg2.list_artifacts(artifact_type=ArtifactType.CONSOLIDATED_DATA)) == 1
     assert len(reg2.list_packages(package_version="v2")) == 1
@@ -129,7 +136,7 @@ def test_registry_crud_duplicates_validation_and_reload(tmp_path: Path) -> None:
 
 
 def test_registry_thread_safety(tmp_path: Path) -> None:
-    reg = ArtifactRegistry(tmp_path / "reg_mt")
+    reg = ArtifactRegistry(tmp_path / "reg_mt", context=_TEST_CTX)
     errors: list[BaseException] = []
 
     def _add(i: int) -> None:

@@ -31,15 +31,24 @@ from workora_engine.services.reporting import (
     TimePeriodKind,
     ValueStatus,
 )
-from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def test_end_to_end_derived_metrics_grouped_reconciliation_cache_and_gating(
     tmp_path: Path,
 ) -> None:
-    storage = LocalStorageBackend(tmp_path / "ws")
-    mreg = MetricRegistry(persist_dir=storage.root_dir)
-    areg = ArtifactRegistry(persist_dir=storage.root_dir / "registry")
+    storage = TenantScopedStorageBackend(tmp_path / "ws", _P181_CTX)
+    mreg = MetricRegistry(persist_dir=storage.root_dir, context=_P181_CTX)
+    areg = ArtifactRegistry(persist_dir=storage.root_dir / "registry", context=_TEST_TENANT_CTX)
     calc = ReportingCalculationService(mreg, storage=storage, artifact_registry=areg)
 
     rev_def = MetricDefinition(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 import time
 import tracemalloc
@@ -19,7 +18,10 @@ from workora_engine.core.exceptions import (
 )
 from workora_engine.core.logging import LogContext, get_logger
 from workora_engine.core.models import FileId, JobId, utc_now
-from workora_engine.core.security import sanitize_filename
+from workora_engine.core.security import (
+    safe_rmtree_under_root,
+    sanitize_filename,
+)
 from workora_engine.core.status import ExceptionSeverity
 from workora_engine.ingestion.detector import detect_file_format
 from workora_engine.ingestion.models import (
@@ -36,6 +38,15 @@ from workora_engine.ingestion.readers.csv_reader import inspect_csv
 from workora_engine.ingestion.readers.excel_reader import inspect_excel
 from workora_engine.ingestion.validators import make_validation
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant import (
+    TenantExecutionContext,
+    assert_registry_context_match,
+    require_verified_tenant_context,
+)
+from workora_engine.storage.tenant_local import (
+    TenantScopedStorageBackend,
+    require_isolated_local_storage,
+)
 
 _logger = get_logger("ingestion.service")
 
@@ -409,14 +420,12 @@ def ingest_files(
     storage: LocalStorageBackend | None = None,
     workspace_dir: Path | None = None,
     existing_hashes: Iterable[str] = (),
+    tenant_context: TenantExecutionContext | None = None,
 ) -> IngestionResult:
     """Ingest and validate one or more untrusted files independently of the CLI.
 
-    When `storage` is omitted, an isolated temporary workspace is created and cleaned
-    up automatically before returning unless `workspace_dir` is explicitly provided.
-    Note: when an ephemeral workspace is cleaned up, `storage_key` on returned metadata
-    identifies where the file was staged during validation; pass a persistent
-    `LocalStorageBackend` to retain staged inputs for downstream pipeline stages.
+    When `storage` is omitted, a verified `TenantExecutionContext` is mandatory (no
+    silent fallback to unscoped `LocalStorageBackend` or default tenant).
     """
     resolved_job_id = job_id if job_id is not None else JobId.generate()
     resolved_options = options if options is not None else IngestionOptions()
@@ -431,11 +440,25 @@ def ingest_files(
     temp_root: Path | None = None
     active_storage = storage
     if active_storage is None:
+        # P1.6: No silent fallback to unscoped LocalStorageBackend.
+        verified_ctx = require_verified_tenant_context(tenant_context)
         if workspace_dir is not None:
-            active_storage = LocalStorageBackend(workspace_dir)
+            active_storage = TenantScopedStorageBackend(
+                workspace_dir, verified_ctx
+            ).as_isolated_backend()
         else:
             temp_root = Path(tempfile.mkdtemp(prefix="workora_ingest_"))
-            active_storage = LocalStorageBackend(temp_root)
+            active_storage = TenantScopedStorageBackend(
+                temp_root, verified_ctx
+            ).as_isolated_backend()
+    elif isinstance(active_storage, TenantScopedStorageBackend):
+        if tenant_context is not None:
+            verified_ctx = require_verified_tenant_context(tenant_context)
+            assert_registry_context_match(
+                active_storage.context, verified_ctx, label="ingest_files"
+            )
+    else:
+        require_isolated_local_storage(active_storage, label="ingest_files")
 
     accepted: list[FileMetadata] = []
     rejected: list[FileMetadata] = []
@@ -502,15 +525,20 @@ def ingest_files(
         raise
     finally:
         if temp_root is not None and temp_root.exists():
-            shutil.rmtree(temp_root, ignore_errors=True)
+            safe_rmtree_under_root(temp_root.parent, temp_root)
         elif (
             had_unexpected_error
             and resolved_options.cleanup_temp_on_error
             and storage is not None
         ):
-            job_input_dir = storage.root_dir / "inputs" / resolved_job_id.value
-            if job_input_dir.exists() and job_input_dir.is_relative_to(storage.root_dir):
-                shutil.rmtree(job_input_dir, ignore_errors=True)
+            eff_root = (
+                storage.tenant_root_dir
+                if isinstance(storage, TenantScopedStorageBackend)
+                else require_isolated_local_storage(storage, label="ingest_files_cleanup")
+            )
+            safe_rmtree_under_root(
+                eff_root, eff_root / "inputs" / resolved_job_id.value
+            )
 
         peak_bytes: int | None = None
         if owns_tracemalloc:

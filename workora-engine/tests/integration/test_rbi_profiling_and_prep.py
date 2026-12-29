@@ -22,18 +22,27 @@ from workora_engine.services.reporting import (
     SourceInputSpec,
     compare_dataset_profiles,
 )
-from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _setup(tmp_path: Path) -> tuple[
-    LocalStorageBackend,
+    TenantScopedStorageBackend,
     ReportingIngestionService,
     ArtifactRegistry,
     ReportingProfilingService,
 ]:
-    storage = LocalStorageBackend(tmp_path / "ws")
-    ing = ReportingIngestionService(storage)
-    areg = ArtifactRegistry(persist_dir=storage.root_dir / "registry")
+    storage = TenantScopedStorageBackend(tmp_path / "ws", _P181_CTX)
+    ing = ReportingIngestionService(storage, tenant_context=_P181_CTX)
+    areg = ArtifactRegistry(persist_dir=storage.root_dir / "registry", context=_TEST_TENANT_CTX)
     prof_svc = ReportingProfilingService(ing, storage, artifact_registry=areg)
     return storage, ing, areg, prof_svc
 

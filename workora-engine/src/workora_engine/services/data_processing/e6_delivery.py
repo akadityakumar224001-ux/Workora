@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from workora_engine.core.security import safe_rmtree_under_root
 from workora_engine.core.exceptions import ErrorCode, InfrastructureError
 from workora_engine.core.models import ExecutionManifest, OutputArtifactRef
 from workora_engine.core.status import ServiceCode
@@ -28,6 +28,7 @@ from workora_engine.services.data_processing.writers import (
     write_json_file,
 )
 from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage.tenant_local import require_isolated_local_storage
 
 _GROUP_HEADERS: tuple[str, ...] = (
     "group_id",
@@ -173,16 +174,15 @@ def publish_deduplication_outputs(
     source_file_hashes: tuple[str, ...] = (),
 ) -> DeduplicationResult:
     """Atomically write, verify, and publish all Milestone E6 deduplication artifacts."""
+    root = require_isolated_local_storage(storage, label="publish_deduplication_outputs")
     staging = (
-        storage.root_dir
+        root
         / "tmp"
         / result.job_id.value
         / result.execution_id.value
         / "dedup_staging"
     )
-    output_dir = (
-        storage.root_dir / "outputs" / result.job_id.value / result.execution_id.value / "dedup"
-    )
+    output_dir = root / "outputs" / result.job_id.value / result.execution_id.value / "dedup"
     staging.mkdir(parents=True, exist_ok=True)
     os.chmod(staging, 0o700)
     published = False
@@ -373,7 +373,7 @@ def publish_deduplication_outputs(
             )
         )
 
-        artifacts = list(_publish_all(staged, output_dir, storage.root_dir))
+        artifacts = list(_publish_all(staged, output_dir, root))
         manifest = ExecutionManifest(
             job_id=result.job_id,
             execution_id=result.execution_id,
@@ -396,7 +396,7 @@ def publish_deduplication_outputs(
         m_stats = write_json_file(staging / "manifest.json", manifest.to_dict())
         artifacts.extend(
             _publish_all(
-                [(m_stats, "execution_manifest", "json")], output_dir, storage.root_dir
+                [(m_stats, "execution_manifest", "json")], output_dir, root
             )
         )
         published = True
@@ -408,9 +408,9 @@ def publish_deduplication_outputs(
         ) from exc
     finally:
         if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+            safe_rmtree_under_root(root, staging)
         if not published and output_dir.exists():
-            shutil.rmtree(output_dir, ignore_errors=True)
+            safe_rmtree_under_root(root, output_dir)
 
 
 def publish_reconciliation_outputs(
@@ -421,16 +421,15 @@ def publish_reconciliation_outputs(
     source_file_hashes: tuple[str, ...] = (),
 ) -> ReconciliationResult:
     """Atomically write, verify, and publish all Milestone E6 reconciliation artifacts."""
+    root = require_isolated_local_storage(storage, label="publish_reconciliation_outputs")
     staging = (
-        storage.root_dir
+        root
         / "tmp"
         / result.job_id.value
         / result.execution_id.value
         / "recon_staging"
     )
-    output_dir = (
-        storage.root_dir / "outputs" / result.job_id.value / result.execution_id.value / "recon"
-    )
+    output_dir = root / "outputs" / result.job_id.value / result.execution_id.value / "recon"
     staging.mkdir(parents=True, exist_ok=True)
     os.chmod(staging, 0o700)
     published = False
@@ -615,7 +614,7 @@ def publish_reconciliation_outputs(
             )
         )
 
-        artifacts = list(_publish_all(staged, output_dir, storage.root_dir))
+        artifacts = list(_publish_all(staged, output_dir, root))
         manifest = ExecutionManifest(
             job_id=result.job_id,
             execution_id=result.execution_id,
@@ -637,7 +636,7 @@ def publish_reconciliation_outputs(
         )
         m_stats = write_json_file(staging / "manifest.json", manifest.to_dict())
         artifacts.extend(
-            _publish_all([(m_stats, "execution_manifest", "json")], output_dir, storage.root_dir)
+            _publish_all([(m_stats, "execution_manifest", "json")], output_dir, root)
         )
         published = True
         return replace(result, output_artifacts=tuple(artifacts), manifest=manifest)
@@ -648,6 +647,6 @@ def publish_reconciliation_outputs(
         ) from exc
     finally:
         if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+            safe_rmtree_under_root(root, staging)
         if not published and output_dir.exists():
-            shutil.rmtree(output_dir, ignore_errors=True)
+            safe_rmtree_under_root(root, output_dir)

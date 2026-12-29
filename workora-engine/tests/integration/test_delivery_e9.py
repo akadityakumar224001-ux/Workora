@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 from workora_engine.cli.main import main
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
 from workora_engine.core.config import load_app_config
 from workora_engine.core.exceptions import ErrorCode, InfrastructureError, ProcessingError
 from workora_engine.core.models import utc_now
@@ -37,6 +39,18 @@ from workora_engine.services.data_processing import (
 )
 from workora_engine.storage import LocalMetadataStore, LocalStorageBackend
 from workora_engine.validation import load_quality_config
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+_TEST_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
+
+_TEST_TENANT_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -72,7 +86,7 @@ def _run_e8(tmp_path: Path, store: LocalStorageBackend) -> str:
         inputs,
         PipelineConfig(),
         storage=store,
-        metadata_store=LocalMetadataStore(store.root_dir / "metadata"),
+        metadata_store=LocalMetadataStore(store.root_dir / "metadata", context=_P181_CTX),
     )
     assert res.output_manifest_key is not None
     return res.output_manifest_key
@@ -80,7 +94,7 @@ def _run_e8(tmp_path: Path, store: LocalStorageBackend) -> str:
 
 def test_e8_to_e9_full_delivery_versioning_retrieval_and_cleanup(tmp_path: Path) -> None:
     store = LocalStorageBackend(tmp_path / "ws")
-    reg = ArtifactRegistry(tmp_path / "ws" / "registry")
+    reg = ArtifactRegistry(tmp_path / "ws" / "registry", context=_TEST_TENANT_CTX)
     manifest_key = _run_e8(tmp_path, store)
     svc = DeliveryService(store, reg, DeliveryPackageConfig(format=PackageFormat.BOTH))
 
@@ -150,7 +164,7 @@ def test_non_completed_execution_rejected_and_publication_rollback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = LocalStorageBackend(tmp_path / "ws")
-    reg = ArtifactRegistry()
+    reg = ArtifactRegistry(context=_TEST_TENANT_CTX)
     svc = DeliveryService(store, reg)
 
     bad_man = (
@@ -194,7 +208,8 @@ def test_non_completed_execution_rejected_and_publication_rollback(
 
 
 def test_cli_package_delivery_and_verify_package_roundtrip(tmp_path: Path) -> None:
-    store = LocalStorageBackend(tmp_path / "cli_ws")
+    tenant_store = TenantScopedStorageBackend(tmp_path / "cli_ws", _TEST_CTX)
+    store = tenant_store.as_isolated_backend()
     manifest_key = _run_e8(tmp_path, store)
 
     out_pkg = io.StringIO()
@@ -202,13 +217,14 @@ def test_cli_package_delivery_and_verify_package_roundtrip(tmp_path: Path) -> No
         [
             "package-delivery",
             "--workspace",
-            str(store.root_dir),
+            str(tenant_store.root_dir),
             "--config",
             str(_ROOT / "config" / "delivery.example.json"),
             "--manifest-key",
             manifest_key,
         ],
         stdout=out_pkg,
+        tenant_context=_TEST_CTX,
     )
     assert rc1 == 0
     payload = json.loads(out_pkg.getvalue())

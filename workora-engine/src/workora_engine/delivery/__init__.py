@@ -29,6 +29,7 @@ from workora_engine.delivery.packager import (
     verify_delivery_package,
 )
 from workora_engine.delivery.registry import ArtifactRegistry
+from workora_engine.delivery.journal import DeliveryState
 from workora_engine.delivery.service import DeliveryService, load_delivery_config
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "DeliveryReason",
     "DeliveryResult",
     "DeliveryService",
+    "DeliveryState",
     "DiscoveredArtifact",
     "PackageFormat",
     "PackageRecord",

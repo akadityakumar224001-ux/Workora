@@ -20,13 +20,17 @@ from workora_engine.services.reporting import (
     SourceInputSpec,
     profile_source_stream,
 )
-from workora_engine.storage.local import LocalStorageBackend
+from workora_engine.storage import TenantExecutionContext, TenantScopedStorageBackend
+
+_P181_CTX = TenantExecutionContext(
+    tenant_id="test_tenant", org_id="test_org", actor_id="pytest", verified_by_auth_layer=True
+)
 
 
 def _ingest_csv(tmp_path: Path, name: str, text: str) -> tuple[ReportingIngestionService, Path]:
     ws = tmp_path / f"ws_{name}"
-    storage = LocalStorageBackend(ws)
-    svc = ReportingIngestionService(storage)
+    storage = TenantScopedStorageBackend(ws, _P181_CTX)
+    svc = ReportingIngestionService(storage, tenant_context=_P181_CTX)
     p = tmp_path / name
     p.write_text(text, encoding="utf-8")
     return svc, p
@@ -129,8 +133,8 @@ def test_column_profiling_null_distinction_numeric_date_bool_cat_sensitive(tmp_p
 def test_empty_dataset_wide_dataset_and_sampling_modes(tmp_path: Path) -> None:
     # Empty JSON array source.
     ws = tmp_path / "ws_e"
-    storage = LocalStorageBackend(ws)
-    svc = ReportingIngestionService(storage)
+    storage = TenantScopedStorageBackend(ws, _P181_CTX)
+    svc = ReportingIngestionService(storage, tenant_context=_P181_CTX)
     empty_json = tmp_path / "empty.json"
     empty_json.write_text("[]", encoding="utf-8")
     r_emp = svc.ingest_sources([SourceInputSpec(path=empty_json)])
